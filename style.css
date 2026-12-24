@@ -24,3 +24,16 @@
 .provider-option b{font-size:12px;font-weight:650}
 .provider-option small{font-size:10px;color:#9da4b8;margin-top:2px}
 @media(max-width:430px){.provider-trigger{min-width:120px;padding:8px}.provider-menu{width:245px}}
+
+/* Refined creation dock: consistent outline icons, balanced spacing and subtle glass finish */
+.bottom-nav{width:min(760px,calc(100% - 36px));margin:0 auto 10px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:center;gap:8px;padding:10px 14px;background:radial-gradient(ellipse at 50% 0%,#171329 0%,#0b0e17 65%,#090b13 100%);border:1px solid #29263b;border-radius:20px;box-shadow:0 12px 36px #0006}
+.nav-tool{min-width:0;min-height:58px;border:1px solid transparent;border-radius:13px;background:transparent;color:#a9aec0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;cursor:pointer;transition:background .18s,border-color .18s,color .18s,transform .18s}
+.nav-tool svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.nav-tool small{font-size:10px;line-height:1.1;font-weight:550;letter-spacing:.1px;color:inherit}
+.nav-tool:hover{background:#1b1930;border-color:#39314f;color:#e2d9ff;transform:translateY(-1px)}
+.nav-tool.active{background:linear-gradient(145deg,#30264a,#1a1b2c);border-color:#594879;color:#d8caff;box-shadow:inset 0 1px #ffffff0b,0 5px 15px #0003}
+.provider-trigger{background:radial-gradient(ellipse at 50% 0%,#171329 0%,#0b0e17 72%,#090b13 100%);border-color:#29263b;box-shadow:none}
+.provider-trigger:hover,.provider-trigger[aria-expanded="true"]{border-color:#7863a8;background:radial-gradient(ellipse at 50% 0%,#211a38 0%,#0b0e17 75%,#090b13 100%)}
+.provider-menu{background:radial-gradient(ellipse at 50% 0%,#171329 0%,#0b0e17 65%,#090b13 100%);border-color:#39334f;box-shadow:0 18px 50px #0009,0 0 25px #9272dc12}
+.provider-option:hover,.provider-option.selected{background:linear-gradient(100deg,#29213f,#171827);border-color:#4b3e68}
+@media(max-width:520px){.bottom-nav{width:calc(100% - 18px);gap:2px;padding:7px 5px;border-radius:16px}.nav-tool{min-height:51px;border-radius:10px;gap:4px}.nav-tool svg{width:19px;height:19px}.nav-tool small{font-size:8px}.provider-trigger{min-width:120px}}

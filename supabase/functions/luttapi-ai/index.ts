@@ -371,7 +371,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === "image") {
-      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 2500) : "";
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 7000) : "";
       if (!prompt) return response({ error: "Enter an image prompt." }, 400, origin);
 
       // Luttapi does not impose an app-level image-credit counter. Provider quotas,

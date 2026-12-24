@@ -6,7 +6,7 @@ Luttapi Auto is a public, installable progressive web app with a browser-only gu
 
 - Automatic routing across configured OpenAI, Anthropic Claude, and Google Gemini text models, with provider fallback.
 - Image workflow: generate a structured scene blueprint first, then render an original image. If the selected image provider fails, the browser retries with the other configured provider.
-- Video generation through the configured Gemini video model, with task polling and MP4 playback when the provider returns video bytes.
+- Video generation through the configured Gemini video model, with task polling, server-side download of provider video files, and MP4 playback.
 - Browser speech input/output, chat history stored locally, responsive mobile layout, and installable PWA shell.
 
 ## Deployment
@@ -24,7 +24,7 @@ Set provider API keys as Supabase Edge Function secrets. Never put these keys in
 Optional model overrides:
 
 - `GEMINI_MODEL` (default: `gemini-3.8-flash`)
-- `OPENAI_IMAGE_MODEL` (default: `gpt-image-2.5-flare`)
+- `OPENAI_IMAGE_MODEL` (default: `gpt-image-2.6-flare`)
 - `GEMINI_IMAGE_MODEL` (default: `gemini-3.1-flash-image`)
 - `GEMINI_VIDEO_MODEL` (default: `gemini-omni-1.2-flash`)
 

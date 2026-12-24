@@ -160,3 +160,8 @@
   .bottom-nav .nav-tool{height:38px!important;min-height:38px!important}
   .creator-credit{min-height:14px!important}
 }
+
+
+/* Image generator picker */
+.image-provider-row{display:flex;align-items:center;gap:12px;margin:0 0 12px;color:var(--muted,#aeb4c7);font-size:13px}
+.image-provider-row select{background:#171a27;color:#f4f5fb;border:1px solid #34394b;border-radius:10px;padding:9px 12px;max-width:100%;font:inherit}

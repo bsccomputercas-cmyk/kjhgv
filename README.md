@@ -48,3 +48,8 @@ A provider is only usable when its key is present, valid, enabled for the select
 ## Image and video generation
 
 The Image Studio supports square, landscape (16:9), and portrait (9:16) output, with standard, high-resolution, and maximum-quality settings. Gemini Flash Image uses documented 1K/2K image-size settings; OpenAI GPT Image 2.6 Flare uses matching square, 16:9 landscape, and 9:16 portrait dimensions with medium, high, or max quality. The image planner creates a scene blueprint before rendering. Video generation uses Gemini Omni 1.2 Flash with an inline MP4 response; generation remains subject to provider account access, quotas, and billing. Guest access has no app-side credit counter, but it is not an unlimited-free provider entitlement.
+
+
+## ChatGPT and document analysis
+
+The AI provider menu exposes ChatGPT through the OpenAI API connection using the server-side `OPENAI_API_KEY` secret and GPT-6 Luna. A ChatGPT consumer subscription does not substitute for API access. Use the paperclip in the chat composer to attach PDF, DOCX, XLSX, XLS, CSV, TSV, TXT, Markdown, JSON, HTML, XML, common source-code and text files. Files are parsed locally in the browser and extracted text is sent with the prompt (up to 10 MB per file and 60,000 characters total per message). Scanned/image-only PDFs and image attachments are not OCR-processed; the file must contain selectable text.

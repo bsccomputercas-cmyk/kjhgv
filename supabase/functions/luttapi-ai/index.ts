@@ -117,7 +117,7 @@ async function testProvider(name: "openai" | "anthropic" | "gemini") {
       upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: "gpt-6-luna", messages: [{ role: "user", content: "Reply with exactly: OK" }], max_completion_tokens: 16, reasoning_effort: "none" })
+        body: JSON.stringify({ model: "gpt-6.3-astra", messages: [{ role: "user", content: "Reply with exactly: OK" }], max_completion_tokens: 16, reasoning_effort: "low" })
       });
     } else if (name === "anthropic") {
       upstream = await providerRequest("https://api.anthropic.com/v1/messages", {
@@ -217,7 +217,7 @@ Deno.serve(async (req: Request) => {
               if (name === "openai") {
                 upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
                   method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-                  body: JSON.stringify({ model: "gpt-6-luna", messages, max_completion_tokens: 3000, reasoning_effort: "none" })
+                  body: JSON.stringify({ model: "gpt-6.3-astra", messages, max_completion_tokens: 3000, reasoning_effort: "low" })
                 });
               } else if (name === "anthropic") {
                 const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
@@ -275,10 +275,10 @@ Deno.serve(async (req: Request) => {
       if (provider === "openai") {
         const key = Deno.env.get("OPENAI_API_KEY");
         if (!key) return response({ error: "OpenAI is not configured. Add OPENAI_API_KEY to Supabase Edge Function secrets." }, 503, origin);
-        const model = typeof body.model === "string" && ["gpt-6-luna", "gpt-6.1-terra"].includes(body.model) ? body.model : "gpt-6-luna";
+        const model = typeof body.model === "string" && ["gpt-6.3-astra", "gpt-6.1-terra"].includes(body.model) ? body.model : "gpt-6.3-astra";
         const upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
           method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-          body: JSON.stringify({ model, messages, max_completion_tokens: 3000, reasoning_effort: "none" })
+          body: JSON.stringify({ model, messages, max_completion_tokens: 3000, reasoning_effort: "low" })
         });
         const data = await readJson(upstream);
         if (!upstream.ok) return providerError("OpenAI", upstream.status, data);
@@ -343,7 +343,7 @@ Deno.serve(async (req: Request) => {
         const upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: "gpt-6-luna", messages: [{ role: "system", content: "Return valid JSON only. No markdown fences." }, { role: "user", content: instruction }], max_completion_tokens: 1800, response_format: { type: "json_object" } })
+          body: JSON.stringify({ model: "gpt-6.3-astra", messages: [{ role: "system", content: "Return valid JSON only. No markdown fences." }, { role: "user", content: instruction }], max_completion_tokens: 1800, response_format: { type: "json_object" } })
         });
         const data = await readJson(upstream);
         if (!upstream.ok) return providerError("OpenAI scene planning", upstream.status, data, origin);
@@ -364,7 +364,7 @@ Deno.serve(async (req: Request) => {
         const cleaned = raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
         const plan = JSON.parse(cleaned);
         if (typeof plan.image_prompt !== "string" || !plan.image_prompt.trim() || !plan.scene_blueprint || typeof plan.scene_blueprint !== "object") throw new Error("The planner returned an incomplete blueprint.");
-        return response({ image_prompt: plan.image_prompt.trim().slice(0, 7000), scene_code: JSON.stringify(plan.scene_blueprint, null, 2), provider: imageProvider, planner_model: imageProvider === "openai" ? "gpt-6-luna" : "gemini-3.8-flash" }, 200, origin);
+        return response({ image_prompt: plan.image_prompt.trim().slice(0, 7000), scene_code: JSON.stringify(plan.scene_blueprint, null, 2), provider: imageProvider, planner_model: imageProvider === "openai" ? "gpt-6.3-astra" : "gemini-3.8-flash" }, 200, origin);
       } catch (_error) {
         return response({ error: "Luttapi's scene planner did not return valid blueprint code. Please retry with a more specific image description.", provider: imageProvider }, 502, origin);
       }

@@ -167,3 +167,5 @@
 .image-provider-row select{background:#171a27;color:#f4f5fb;border:1px solid #34394b;border-radius:10px;padding:9px 12px;max-width:100%;font:inherit}
 
 .image-provider-row[hidden]{display:none!important}
+
+.image-blueprint{margin-top:14px;padding:12px;border:1px solid #343a50;border-radius:12px;background:#0b1020;color:#dbe2f4}.image-blueprint summary{cursor:pointer;font-weight:600;font-size:13px}.image-blueprint pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;margin:12px 0 0;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;color:#b8d8ff}.image-blueprint[hidden]{display:none!important}

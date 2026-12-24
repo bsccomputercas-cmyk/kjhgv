@@ -1,4 +1,6 @@
 const $=id=>document.getElementById(id);
+// Remove legacy browser-stored provider credentials; provider secrets now belong on the server.
+localStorage.removeItem("luttapi_claude_key");localStorage.removeItem("luttapi_gemini_key");
 const SUPABASE_URL="https://hotzfkmcroixungrlvjg.supabase.co",SUPABASE_PUBLIC_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhvdHpma21jcm9peHVuZ3JsdmpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2MTY2NTAsImV4cCI6MjExMTE5MjY1MH0.k3jP7MU3GBD_bB_kqtF6EoLf7jUuaAPxrAvryFBud6s",FUNCTION_URL=SUPABASE_URL+"/functions/v1/luttapi-ai";
 const providerInfo={openai:{label:"OpenAI",model:"gpt-4o-mini"},anthropic:{label:"Claude",model:"claude-sonnet-4-20250514"},gemini:{label:"Gemini",model:"gemini-2.5-flash"}};
 const LUTTAPI_SYSTEM="You are Luttapi AI, a capable, honest, multimodal AI assistant. Help with reasoning, writing, coding, planning, learning and creative work. Use clear practical answers. Never claim to have performed actions you did not perform. Never claim unlimited generation or access to a user's device. State when a capability requires a separate tool, API, permission or paid provider usage.";

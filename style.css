@@ -123,3 +123,40 @@
 
 /* Keep creator credit visually grouped immediately beneath the mobile icon dock */
 @media(max-width:700px){.creator-credit{min-height:14px!important;font-size:10px!important;line-height:14px!important;white-space:nowrap!important}.bottom-nav{margin:0!important}}
+
+
+/* Mobile layout: keep the message composer above the creation icons.
+   The DOM order is composer -> icon dock -> creator credit. */
+@media(max-width:700px){
+  .app,.main{height:100dvh!important;min-height:0!important;overflow:hidden!important}
+  .main{display:flex!important;flex-direction:column!important}
+  .chat-area{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;padding-bottom:14px!important}
+  .composer-wrap{
+    position:relative!important;inset:auto!important;z-index:20!important;
+    flex:0 0 auto!important;width:calc(100% - 18px)!important;
+    max-width:820px!important;margin:0 auto 5px!important;
+    padding:0!important;background:transparent!important;
+  }
+  .composer{width:100%!important;min-height:54px!important}
+  .composer textarea{min-width:0!important;min-height:32px!important;max-height:120px!important;font-size:16px!important}
+  .bottom-nav{
+    position:relative!important;inset:auto!important;left:auto!important;right:auto!important;
+    transform:none!important;z-index:15!important;flex:0 0 auto!important;
+    display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr))!important;
+    width:calc(100% - 12px)!important;max-width:520px!important;
+    height:54px!important;min-height:54px!important;margin:0 auto 3px!important;
+  }
+  .creator-credit{
+    position:relative!important;inset:auto!important;left:auto!important;right:auto!important;
+    bottom:auto!important;z-index:1!important;flex:0 0 auto!important;
+    display:block!important;width:100%!important;min-height:17px!important;
+    margin:0!important;padding:0 0 max(3px,env(safe-area-inset-bottom))!important;
+    text-align:center!important;font-size:10px!important;line-height:14px!important;
+    opacity:.85!important;pointer-events:none!important;
+  }
+}
+@media(max-width:700px) and (max-height:520px){
+  .bottom-nav{height:46px!important;min-height:46px!important}
+  .bottom-nav .nav-tool{height:38px!important;min-height:38px!important}
+  .creator-credit{min-height:14px!important}
+}

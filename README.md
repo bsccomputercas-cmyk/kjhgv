@@ -33,7 +33,7 @@ A provider is only usable when its key is present, valid, enabled for the select
 ## Security and operational notes
 
 - Provider keys stay server-side in Supabase secrets.
-- The public edge endpoint has request throttling to reduce abuse and unexpected API bills.
+- The edge endpoint no longer adds an application-level per-minute request cap; upstream providers still enforce their own quotas, billing, and abuse controls.
 - Guest chat history is stored in the current browser's local storage; it is not synced between devices.
 - Image/video generation needs internet and a configured provider account with model access and billing.
 - Browser voice input depends on browser speech-recognition support; voice output uses the browser's speech synthesis.

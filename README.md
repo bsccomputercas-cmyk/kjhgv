@@ -5,8 +5,9 @@ Luttapi Auto is a public, installable progressive web app with a browser-only gu
 ## Features
 
 - Automatic routing across configured OpenAI, Anthropic Claude, and Google Gemini text models, with provider fallback.
+- On-demand provider diagnostics: a small test request checks each configured provider and reports its actual API error without exposing credentials.
 - Image workflow: generate a structured scene blueprint first, then render an original image. If the selected image provider fails, the browser retries with the other configured provider.
-- Video generation through the configured Gemini video model, with task polling, server-side download of provider video files, and MP4 playback.
+- Video generation through Gemini Omni using asynchronous job polling, server-side video-file download, and MP4 playback.
 - Browser speech input/output, chat history stored locally, responsive mobile layout, and installable PWA shell.
 
 ## Deployment

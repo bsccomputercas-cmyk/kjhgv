@@ -25,7 +25,7 @@ async function callFunction(payload){const controller=new AbortController();cons
 async function getProviderHealth(){return callFunction({action:"health"})}
 async function callOpenAI(payload){return callFunction(payload)}
 function chooseProvider(text){const p=text.toLowerCase();if(/(code|debug|program|software|architecture|refactor|algorithm)/.test(p))return"anthropic";if(/(long document|analyse this file|analyze this file|research|summari[sz]e this pdf|video|audio)/.test(p))return"gemini";return"openai"}
-async function askProvider(which,history,strict=true){const d=await callFunction({action:"chat",provider:which,model:providerInfo[which].model,strict_provider:strict,messages:[{role:"system",content:LUTTAPI_SYSTEM},...history]});return d.text||"No response text received."}
+async function askProvider(which,history,strict=true){const d=await callFunction({action:"chat",provider:which,model:providerInfo[which].model,strict_provider:strict,messages:[{role:"system",content:LUTTAPI_SYSTEM},...history]});if(typeof d.text!=="string"||!d.text.trim())throw new Error((providerInfo[which]?.label||which)+" returned an empty answer.");return d.text.trim()}
 async function askOne(which,history){return askProvider(which,history,true)}
 async function askAuto(history,userText){
  const health=await getProviderHealth();
@@ -112,7 +112,7 @@ async function runTool(){const which=$("toolWorkspace").dataset.tool,prompt=$("t
     let link=document.getElementById("imageDownload");
     if(!link){link=document.createElement("a");link.id="imageDownload";link.className="primary";link.style.display="inline-block";link.style.marginTop="12px";link.textContent="Download image";$("toolImage").insertAdjacentElement("afterend",link)}
     link.href=$("toolImage").src;link.download="luttapi-auto-original-image.png";link.hidden=false;
-    $("toolStatus").textContent="Image created successfully with "+(selectedProvider==="openai"?"ChatGPT Image":"Gemini")+".";
+    const actualProvider=result.provider||selectedProvider;$("toolStatus").textContent="Image created successfully with "+(actualProvider==="openai"?"ChatGPT Image":"Gemini")+".";
     completed=true;break;
    }catch(error){errors.push((selectedProvider==="openai"?"ChatGPT Image":"Gemini Image")+": "+error.message)}
   }

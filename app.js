@@ -94,8 +94,9 @@ if(which==="video"){
     await new Promise(resolve=>setTimeout(resolve,10000));
     $("toolStatus").textContent="Gemini Omni is rendering your video… ("+(attempt+1)+"/90)";
     result=await callOpenAI({action:"video-status",interaction_id:id});
-    if(result.video||result.video_uri)break;
-    if(result.status==="failed"||result.error)throw new Error(result.error||"Video generation failed.");
+    if(result.video)break;
+    if(result.status==="failed"||result.status==="cancelled"||result.error)throw new Error(result.error||"Video generation failed.");
+    if(result.status==="completed")throw new Error("Gemini marked the video complete but returned no MP4 data. Please retry.");
    }
   }
   if(result?.video){

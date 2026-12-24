@@ -23,3 +23,8 @@ Files attached in the current chat flow are parsed in the browser and their extr
 
 ## Important
 This is a source-code backup, not a database snapshot or secrets export. Provider API keys, billing, Supabase project configuration, GitHub repository settings, deployment secrets, and user-specific browser local storage are not exported.
+
+
+## Exporting browser chat history
+
+Open the deployed Luttapi Auto app on the browser/device that contains your chats. In the left sidebar, choose **Export chat data**. The app downloads a JSON backup of the local chat history, including extracted text from files that were attached to chat messages. Original uploaded file bytes are not retained by the app, so keep the original documents separately. The JSON export is private to the person who downloads it; do not share it publicly.

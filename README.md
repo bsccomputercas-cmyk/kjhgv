@@ -43,3 +43,8 @@ A provider is only usable when its key is present, valid, enabled for the select
 
 - Android: open the site in Chrome and choose Install app / Add to Home screen.
 - iPhone: open in Safari, tap Share, then Add to Home Screen.
+
+
+## Image and video generation
+
+The Image Studio supports square, landscape (16:9), and portrait (9:16) output, with standard and high-resolution settings. Gemini Flash Image uses documented 1K/2K image-size settings; OpenAI Image uses matching landscape/portrait dimensions and medium/high quality. The image planner creates a scene blueprint before rendering. Video generation uses Gemini Omni 1.2 Flash with an inline MP4 response; generation remains subject to provider account access, quotas, and billing. Guest access has no app-side credit counter, but it is not an unlimited-free provider entitlement.

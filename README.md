@@ -25,7 +25,7 @@ Set provider API keys as Supabase Edge Function secrets. Never put these keys in
 Optional model overrides:
 
 - `GEMINI_MODEL` (default: `gemini-3.8-flash`)
-- `OPENAI_IMAGE_MODEL` (default: `gpt-image-2.6-flare`)
+- `OPENAI_IMAGE_MODEL` (default: `gpt-image-2.5-flare`)
 - `GEMINI_IMAGE_MODEL` (default: `gemini-3.1-flash-image`)
 - `GEMINI_VIDEO_MODEL` (default: `gemini-omni-1.2-flash`)
 
@@ -34,7 +34,7 @@ A provider is only usable when its key is present, valid, enabled for the select
 ## Security and operational notes
 
 - Provider keys stay server-side in Supabase secrets.
-- The edge endpoint no longer adds an application-level per-minute request cap; upstream providers still enforce their own quotas, billing, and abuse controls.
+- Guest abuse protection applies best-effort per-runtime/IP request windows (chat, image planning, image, video, and diagnostics). This is not a globally shared quota; use a shared store for stronger multi-instance enforcement. Provider quotas and billing still apply.
 - Guest chat history is stored in the current browser's local storage; it is not synced between devices.
 - Image/video generation needs internet and a configured provider account with model access and billing.
 - Browser voice input depends on browser speech-recognition support; voice output uses the browser's speech synthesis.

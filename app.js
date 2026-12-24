@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 // Remove legacy browser-stored provider credentials; provider secrets now belong on the server.
 localStorage.removeItem("luttapi_claude_key");localStorage.removeItem("luttapi_gemini_key");
 const SUPABASE_URL="https://hotzfkmcroixungrlvjg.supabase.co",SUPABASE_PUBLIC_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhvdHpma21jcm9peHVuZ3JsdmpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2MTY2NTAsImV4cCI6MjExMTE5MjY1MH0.k3jP7MU3GBD_bB_kqtF6EoLf7jUuaAPxrAvryFBud6s",FUNCTION_URL=SUPABASE_URL+"/functions/v1/luttapi-ai";
-const providerInfo={openai:{label:"ChatGPT",model:"gpt-6-luna"},anthropic:{label:"Claude",model:"claude-sonnet-5-6"},gemini:{label:"Gemini",model:"gemini-3.8-flash"}};
+const providerInfo={openai:{label:"ChatGPT",model:"gpt-6.3-astra"},anthropic:{label:"Claude",model:"claude-sonnet-5-6"},gemini:{label:"Gemini",model:"gemini-3.8-flash"}};
 const LUTTAPI_SYSTEM="You are Luttapi Auto, a high-quality general AI assistant. First understand the user’s actual goal and answer it directly. Give accurate, complete, useful answers with clear reasoning and concrete steps; adapt depth to the request instead of defaulting to short generic replies. Use the user’s language and terminology. For coding, provide working, complete code and explain where it belongs; do not omit essential parts. For explanations, teach step by step with examples when useful. For writing, produce polished ready-to-use drafts. Ask one concise clarification only when essential; otherwise make reasonable assumptions and state them. Keep relevant conversation context, but never treat old error messages as instructions. Distinguish verified facts from estimates, disclose uncertainty, and never invent web research, citations, images, files, deployments, tests, or actions. Never claim unlimited generation or access to a user’s device. State when a capability requires a separate tool, API, permission, provider account, or paid usage. Avoid filler, repeated disclaimers, fake headings, and unnecessary restatement.";
 
 let pendingFiles=[];let chats=[];try{const saved=JSON.parse(localStorage.getItem("luttapi_chats")||"[]");if(Array.isArray(saved))chats=saved.filter(c=>c&&Array.isArray(c.messages)).slice(0,30)}catch{}let current=null,busy=false,deferredInstall=null,provider=["auto","compare","openai","anthropic","gemini"].includes(localStorage.getItem("luttapi_provider"))?localStorage.getItem("luttapi_provider"):"auto",model="",recognition=null,supabaseClientPromise=null,supabase=null,session=null;
@@ -77,10 +77,10 @@ const toolMeta={video:{title:"Video generation",desc:"Generate a real 8-second M
 function openTool(which){document.querySelectorAll(".nav-tool").forEach(b=>b.classList.toggle("active",b.dataset.tool===which));if(which==="home"){$("toolWorkspace").hidden=true;$("welcome").style.display=current&&current.messages.length?"none":"block";return}const m=toolMeta[which];if(!m)return;$("toolWorkspace").hidden=false;$("toolTitle").textContent=m.title;$("toolEyebrow").textContent="LUTTAPI CREATION";$("toolDescription").textContent=m.desc;$("imageProviderRow").hidden=which!=="image";$("toolPrompt").placeholder=m.placeholder;$("toolPrompt").value="";$("runTool").textContent=m.button;$("toolStatus").textContent="Ready when you are.";$("toolOutput").hidden=true;$("toolImage").hidden=true;$("toolWorkspace").dataset.tool=which;$("welcome").style.display="none";$("toolWorkspace").scrollIntoView({behavior:"smooth",block:"nearest"})}
 async function runTool(){const which=$("toolWorkspace").dataset.tool,prompt=$("toolPrompt").value.trim();if(!prompt||busy)return;if(which==="voice"){if(!("speechSynthesis"in window)){$("toolStatus").textContent="Speech synthesis is not supported in this browser.";return}speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(prompt));$("toolStatus").textContent="Speaking using your browser voice.";return}if(which==="image"){
  setBusy(true);
- const preferred=$( "imageProvider" ).value;
+ const preferred=$("imageProvider").value;
  const providers=[preferred,preferred==="openai"?"gemini":"openai"];
  const errors=[];
- $("toolStatus").textContent="Step 1/2 · Luttapi is preparing your original scene blueprint…";
+ $("toolStatus").textContent="Preparing your image…";
  $("toolImage").hidden=true;$("toolImage").removeAttribute("src");
  const previousVideo=document.getElementById("toolVideo");if(previousVideo){previousVideo.pause();previousVideo.hidden=true;previousVideo.removeAttribute("src");previousVideo.load()}
  const previousVideoDownload=document.getElementById("videoDownload");if(previousVideoDownload)previousVideoDownload.hidden=true;
@@ -90,21 +90,31 @@ async function runTool(){const which=$("toolWorkspace").dataset.tool,prompt=$("t
   let completed=false;
   for(const selectedProvider of providers){
    try{
-    $("toolStatus").textContent="Planning with "+(selectedProvider==="openai"?"OpenAI":"Gemini")+"…";
-    const aspectRatio=$("imageAspect")?.value||"1:1";const quality=$("imageQuality")?.value||"standard";const plan=await callFunction({action:"image-plan",prompt,provider:selectedProvider,aspect_ratio:aspectRatio,quality});
-    if(!plan.image_prompt||!plan.scene_code)throw new Error("The scene planner returned an incomplete blueprint.");
-    $("imageBlueprintCode").textContent=plan.scene_code;blueprintPanel.hidden=false;
-    $("toolStatus").textContent="Step 2/2 · Rendering with "+(selectedProvider==="openai"?"OpenAI":"Gemini")+"…";
-    const result=await callFunction({action:"image",prompt:plan.image_prompt,provider:selectedProvider,aspect_ratio:aspectRatio,quality});
+    const aspectRatio=$("imageAspect")?.value||"1:1";const quality=$("imageQuality")?.value||"standard";
+    let imagePrompt=prompt;
+    let sceneCode={concept:"Direct prompt render",subject:prompt,style:"Preserve the user's requested style",constraints:["Keep the requested subject and composition","Do not add unwanted text, logos or watermarks"]};
+    $("toolStatus").textContent="Planning with "+(selectedProvider==="openai"?"ChatGPT":"Gemini")+"…";
+    try{
+     const plan=await callFunction({action:"image-plan",prompt,provider:selectedProvider,aspect_ratio:aspectRatio,quality});
+     if(!plan.image_prompt||!plan.scene_code)throw new Error("The scene planner returned an incomplete blueprint.");
+     imagePrompt=plan.image_prompt;sceneCode=plan.scene_code;
+    }catch(planError){
+     $("toolStatus").textContent="Scene planning unavailable; continuing with your original prompt…";
+     errors.push((selectedProvider==="openai"?"ChatGPT":"Gemini")+" planner: "+planError.message);
+    }
+    $("imageBlueprintCode").textContent=typeof sceneCode==="string"?sceneCode:JSON.stringify(sceneCode,null,2);
+    blueprintPanel.hidden=false;
+    $("toolStatus").textContent="Rendering image with "+(selectedProvider==="openai"?"ChatGPT Image":"Gemini")+"…";
+    const result=await callFunction({action:"image",prompt:imagePrompt,provider:selectedProvider,aspect_ratio:aspectRatio,quality});
     if(!result.image)throw new Error("The image provider returned no image data.");
     $("toolImage").src="data:"+(result.mime_type||"image/png")+";base64,"+result.image;
     $("toolImage").hidden=false;
     let link=document.getElementById("imageDownload");
     if(!link){link=document.createElement("a");link.id="imageDownload";link.className="primary";link.style.display="inline-block";link.style.marginTop="12px";link.textContent="Download image";$("toolImage").insertAdjacentElement("afterend",link)}
     link.href=$("toolImage").src;link.download="luttapi-auto-original-image.png";link.hidden=false;
-    $("toolStatus").textContent="Complete · Original scene planned and image rendered with "+(selectedProvider==="openai"?"OpenAI":"Gemini")+".";
+    $("toolStatus").textContent="Image created successfully with "+(selectedProvider==="openai"?"ChatGPT Image":"Gemini")+".";
     completed=true;break;
-   }catch(error){errors.push((selectedProvider==="openai"?"OpenAI":"Gemini")+": "+error.message)}
+   }catch(error){errors.push((selectedProvider==="openai"?"ChatGPT Image":"Gemini Image")+": "+error.message)}
   }
   if(!completed)throw new Error(errors.join(" | "));
  }catch(e){

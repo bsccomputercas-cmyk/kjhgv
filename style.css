@@ -116,7 +116,10 @@
 
 /* Mobile creator credit: place attribution directly below the icon dock */
 @media(max-width:700px){
- .bottom-nav{bottom:calc(env(safe-area-inset-bottom,0px) + 30px)!important}
- .creator-credit{position:fixed!important;left:0!important;right:0!important;bottom:calc(env(safe-area-inset-bottom,0px) + 5px)!important;z-index:9998!important;display:block!important;padding:0!important;margin:0!important;text-align:center!important;font-size:10px!important;line-height:14px!important;letter-spacing:.03em!important;color:#b8bfd2!important;opacity:.85!important;pointer-events:none!important}
+ .bottom-nav{bottom:calc(env(safe-area-inset-bottom,0px) + 27px)!important}
+ .creator-credit{position:fixed!important;left:0!important;right:0!important;bottom:calc(env(safe-area-inset-bottom,0px) + 6px)!important;z-index:9998!important;display:block!important;padding:0!important;margin:0!important;text-align:center!important;font-size:10px!important;line-height:14px!important;letter-spacing:.03em!important;color:#b8bfd2!important;opacity:.85!important;pointer-events:none!important}
  .creator-credit strong{color:#eee8ff!important;font-weight:600!important}
 }
+
+/* Keep creator credit visually grouped immediately beneath the mobile icon dock */
+@media(max-width:700px){.creator-credit{min-height:14px!important;font-size:10px!important;line-height:14px!important;white-space:nowrap!important}.bottom-nav{margin:0!important}}

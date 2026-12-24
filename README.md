@@ -27,7 +27,7 @@ Optional model overrides:
 - `GEMINI_MODEL` (default: `gemini-3.8-flash`)
 - `OPENAI_IMAGE_MODEL` (default: `gpt-image-2.6-flare`)
 - `GEMINI_IMAGE_MODEL` (default: `gemini-3.1-flash-image`)
-- `GEMINI_VIDEO_MODEL` (default: `gemini-omni-1.2-flash`)
+- `GEMINI_VIDEO_MODEL` (default: `gemini-omni-1.1-flash`)
 
 A provider is only usable when its key is present, valid, enabled for the selected model, and has available quota/billing. The app does not add a user-facing credit wallet, but provider usage can incur charges and provider quotas/rate limits still apply. Truly unlimited free generation cannot be guaranteed by a frontend or hosting change.
 

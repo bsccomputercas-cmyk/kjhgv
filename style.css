@@ -57,3 +57,20 @@
  .bottom-nav .nav-tool{height:50px!important;min-height:50px!important;gap:0!important}
  .bottom-nav .nav-tool .nav-icon{width:34px!important;height:34px!important;flex-basis:34px!important}
 }
+
+
+/* Mobile/PWA navigation icon visibility fix */
+.bottom-nav{position:relative;z-index:10;flex:0 0 auto;isolation:isolate}
+.bottom-nav .nav-tool{flex:1 1 0;min-width:0;flex-shrink:0;color:#e0d7ff!important;opacity:1!important}
+.bottom-nav .nav-tool .nav-icon{display:grid!important;visibility:visible!important;opacity:1!important}
+.bottom-nav .nav-tool .nav-icon svg{display:block!important;visibility:visible!important;opacity:1!important;width:23px!important;height:23px!important;min-width:23px!important;min-height:23px!important;overflow:visible!important}
+.bottom-nav .nav-tool .nav-icon svg path,
+.bottom-nav .nav-tool .nav-icon svg rect,
+.bottom-nav .nav-tool .nav-icon svg circle{stroke:currentColor!important;fill:none!important;stroke-width:2!important;stroke-linecap:round!important;stroke-linejoin:round!important}
+.bottom-nav .nav-tool.active .nav-icon{color:#fff!important}
+@media(max-width:520px){
+ .bottom-nav{width:calc(100% - 12px)!important;min-height:58px!important;margin:8px auto calc(8px + env(safe-area-inset-bottom))!important;padding:6px 4px!important;gap:2px!important}
+ .bottom-nav .nav-tool{height:46px!important;min-height:46px!important;padding:3px 0!important}
+ .bottom-nav .nav-tool .nav-icon{width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;flex:0 0 36px!important}
+ .bottom-nav .nav-tool .nav-icon svg{width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important}
+}

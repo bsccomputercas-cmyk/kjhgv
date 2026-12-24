@@ -50,6 +50,8 @@ async function runTool(){const which=$("toolWorkspace").dataset.tool,prompt=$("t
  const errors=[];
  $("toolStatus").textContent="Step 1/2 · Luttapi is preparing your original scene blueprint…";
  $("toolImage").hidden=true;$("toolImage").removeAttribute("src");
+ const previousVideo=document.getElementById("toolVideo");if(previousVideo){previousVideo.pause();previousVideo.hidden=true;previousVideo.removeAttribute("src");previousVideo.load()}
+ const previousVideoDownload=document.getElementById("videoDownload");if(previousVideoDownload)previousVideoDownload.hidden=true;
  const oldDownload=document.getElementById("imageDownload");if(oldDownload)oldDownload.hidden=true;
  const blueprintPanel=$("imageBlueprintPanel");if(blueprintPanel){blueprintPanel.hidden=true;blueprintPanel.open=false}
  try{
@@ -83,6 +85,10 @@ async function runTool(){const which=$("toolWorkspace").dataset.tool,prompt=$("t
 if(which==="video"){
  setBusy(true);
  $("toolStatus").textContent="Starting Gemini Omni video generation…";
+ $("toolImage").hidden=true;$("toolImage").removeAttribute("src");
+ const previousImageDownload=document.getElementById("imageDownload");if(previousImageDownload)previousImageDownload.hidden=true;
+ const previousVideo=document.getElementById("toolVideo");if(previousVideo){previousVideo.pause();previousVideo.hidden=true;previousVideo.removeAttribute("src");previousVideo.load()}
+ const previousVideoDownload=document.getElementById("videoDownload");if(previousVideoDownload)previousVideoDownload.hidden=true;
  try{
   const started=await callOpenAI({action:"video",prompt,aspect_ratio:"9:16"});
   let result=started;

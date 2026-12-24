@@ -124,7 +124,8 @@ async function runTool(){const which=$("toolWorkspace").dataset.tool,prompt=$("t
     let link=document.getElementById("imageDownload");
     if(!link){link=document.createElement("a");link.id="imageDownload";link.className="primary";link.style.display="inline-block";link.style.marginTop="12px";link.textContent="Download image";$("toolImage").insertAdjacentElement("afterend",link)}
     link.href=$("toolImage").src;link.download="luttapi-auto-original-image.png";link.hidden=false;
-    const actualProvider=result.provider||selectedProvider;$("toolStatus").textContent="Image created successfully with "+(actualProvider==="openai"?"ChatGPT Image":"Gemini")+".";
+    const actualProvider=result.provider||selectedProvider;$("toolStatus").textContent="Image created successfully with "+actualProvider+(result.quality_note?" — "+result.quality_note:"")+".";
+
     completed=true;break;
    }catch(error){errors.push((selectedProvider==="openai"?"ChatGPT Image":"Gemini Image")+": "+error.message)}
   }

@@ -57,11 +57,11 @@ async function runTool(){const which=$("toolWorkspace").dataset.tool,prompt=$("t
   for(const selectedProvider of providers){
    try{
     $("toolStatus").textContent="Planning with "+(selectedProvider==="openai"?"OpenAI":"Gemini")+"…";
-    const plan=await callFunction({action:"image-plan",prompt,provider:selectedProvider});
+    const aspectRatio=$("imageAspect")?.value||"1:1";const quality=$("imageQuality")?.value||"standard";const plan=await callFunction({action:"image-plan",prompt,provider:selectedProvider,aspect_ratio:aspectRatio,quality});
     if(!plan.image_prompt||!plan.scene_code)throw new Error("The scene planner returned an incomplete blueprint.");
     $("imageBlueprintCode").textContent=plan.scene_code;blueprintPanel.hidden=false;
     $("toolStatus").textContent="Step 2/2 · Rendering with "+(selectedProvider==="openai"?"OpenAI":"Gemini")+"…";
-    const result=await callFunction({action:"image",prompt:plan.image_prompt,provider:selectedProvider});
+    const result=await callFunction({action:"image",prompt:plan.image_prompt,provider:selectedProvider,aspect_ratio:aspectRatio,quality});
     if(!result.image)throw new Error("The image provider returned no image data.");
     $("toolImage").src="data:"+(result.mime_type||"image/png")+";base64,"+result.image;
     $("toolImage").hidden=false;

@@ -288,7 +288,7 @@ Deno.serve(async (req: Request) => {
       const srt = typeof body.srt === "string" ? body.srt.slice(0, 60_000) : "";
       const language = typeof body.language === "string" ? body.language.trim().slice(0, 60) : "";
       if (!srt || !srt.includes("-->") || !language || language === "Auto detect") return response({ error: "Provide valid SRT captions and a target language." }, 400, origin);
-      const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
+      const model = "gemini-3.5-flash-lite";
       const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Translate only the subtitle text into " + language + ". Preserve every cue number and timestamp exactly, preserve the SRT structure, and return only valid SRT without markdown or explanation. Do not add or remove cues.\n\n" + srt }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 8192 } })
@@ -536,7 +536,7 @@ Deno.serve(async (req: Request) => {
     if (body.action === "image-plan") {
       const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 2500) : "";
       if (!prompt) return response({ error: "Enter an image prompt before planning the scene." }, 400, origin);
-      const imageProvider = body.provider === "openai" ? "openai" : "gemini";
+      const imageProvider = "gemini";
       const instruction = [
         "You are Luttapi AI Image 2.0's art director and scene-code compiler.",
         "Convert the user's idea into a detailed original image-generation blueprint. Preserve the requested medium and style; do not force photorealism when another style is requested.",
@@ -555,7 +555,7 @@ Deno.serve(async (req: Request) => {
           const data = await readJson(upstream);
           if (upstream.ok) raw = data.choices?.[0]?.message?.content || "";
         } else if (key) {
-          const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+          const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
             body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: instruction }] }], generationConfig: { responseMimeType: "application/json", responseModalities: ["TEXT"], temperature: 0.7, maxOutputTokens: 1800 } })
           });
@@ -567,7 +567,7 @@ Deno.serve(async (req: Request) => {
         const cleaned = raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
         const plan = JSON.parse(cleaned);
         if (typeof plan.image_prompt !== "string" || !plan.image_prompt.trim() || !plan.scene_blueprint || typeof plan.scene_blueprint !== "object") throw new Error("Invalid planner response");
-        return response({ image_prompt: plan.image_prompt.trim().slice(0, 7000), scene_code: JSON.stringify(plan.scene_blueprint, null, 2), provider: planner, planner_model: planner === "openai" ? "gpt-6.2-sol" : "gemini-3.8-flash", planner_mode: "ai" }, 200, origin);
+        return response({ image_prompt: plan.image_prompt.trim().slice(0, 7000), scene_code: JSON.stringify(plan.scene_blueprint, null, 2), provider: planner, planner_model: "gemini-3.5-flash-lite", planner_mode: "ai" }, 200, origin);
       } catch (_error) {
         const blueprint = {
           concept: prompt,

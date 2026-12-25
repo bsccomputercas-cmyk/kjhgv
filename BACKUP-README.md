@@ -6,6 +6,7 @@ This source archive contains the GitHub Pages website and the deployed Supabase 
 - Website/PWA frontend, styling, icon and service worker
 - GitHub Pages deployment workflow
 - Supabase Edge Function source at `supabase/functions/luttapi-ai/index.ts`
+- Public web research Edge Function source at `supabase/functions/luttapi-research/index.ts`
 - Supabase function config with JWT verification disabled to match the deployed guest-access setup
 - This backup guide
 
@@ -18,7 +19,7 @@ Files attached in the current chat flow are parsed in the browser and their extr
 1. Extract the ZIP.
 2. Deploy the static website from the repository root using the included GitHub Actions workflow.
 3. Deploy the Edge Function from `supabase/functions/luttapi-ai` to your own Supabase project.
-4. Configure provider API keys as Supabase Edge Function secrets: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY`. Do not put secrets in source control.
+4. Configure provider API keys as Supabase Edge Function secrets: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY`, and optional `GROQ_API_KEY`. For free website publishing, configure `GITHUB_TOKEN`. Do not put secrets in source control.
 5. Set the frontend Supabase project URL and anon key in `app.js` for a different Supabase project.
 
 ## Important

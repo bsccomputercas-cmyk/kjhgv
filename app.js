@@ -512,7 +512,6 @@ if(which==="app")task="You are a senior application engineer. Create a complete 
    $("toolStatus").textContent="Preparing a browser-ready live preview from the generated project…";
    const sourceForPreview=blocks.map(match=>"FILE: "+match[1].trim()+"\\n"+match[2]).join("\\n\\n").slice(0,52000)||latest.content.slice(0,52000);
    const previewResult=await askAuto([{role:"user",content:"Create a faithful, runnable, single-file HTML preview of this website project. Reproduce its actual page layout, visual design, colors, typography, content and visible interactions as closely as possible. Inline all CSS and JavaScript. Do not use imports, build tools, React, JSX, TypeScript, or local files. Use data URLs or CSS placeholders for unavailable local assets. Return ONLY complete HTML beginning with <!doctype html> or <html>, with no Markdown fences or explanations.\\n\\nPROJECT SOURCE:\\n"+sourceForPreview}],"Create standalone HTML preview");
-   let candidate=previewResult.text||"";
    let candidate=(previewResult.text||"").trim();if(candidate.startsWith("```"))candidate=candidate.slice(candidate.indexOf("\n")+1);if(candidate.endsWith("```"))candidate=candidate.slice(0,-3).trim();
    const lowerCandidate=candidate.toLowerCase();const doctypeAt=lowerCandidate.indexOf("<!doctype");const htmlAt=lowerCandidate.indexOf("<html");const start=doctypeAt>=0?doctypeAt:htmlAt;
    if(start>=0)candidate=candidate.slice(start);

@@ -430,7 +430,7 @@ async function testAIConnections(){
  }catch(error){addBubble("assistant","Connection test failed: "+(error?.message||"Unknown error."))}
  finally{setBusy(false)}
 }
-let luttapiVideoArchive=null,luttapiVideoAssets=[],luttapiFfmpeg=null,luttapiVideoOutputUrl=null,luttapiGeneratedSrt="";
+let luttapiVideoArchive=null,luttapiVideoAssets=[],luttapiFfmpeg=null,luttapiVideoOutputUrl=null,luttapiGeneratedSrt="",luttapiSourcePreviewUrl=null;
 async function inspectVideoZip(file){
  const status=$("videoZipStatus"),report=$("videoAssetReport");report.hidden=true;report.textContent="";luttapiVideoArchive=null;luttapiVideoAssets=[];
  if(!file)return;status.textContent="Opening ZIP and analysing media inventory…";
@@ -458,9 +458,28 @@ async function inspectVideoZip(file){
   const videoSelect=$("videoMainFile");videoSelect.innerHTML="";videos.forEach((x,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=x.path;videoSelect.append(o)});videoSelect.disabled=!videos.length;
   const audioSelect=$("videoAudioFile");audioSelect.innerHTML='<option value="">Keep original audio</option>';audios.forEach(x=>{const o=document.createElement("option");o.value=assets.indexOf(x);o.textContent=x.path;audioSelect.append(o)});audioSelect.disabled=!audios.length;
   const voiceSelect=$("videoVoiceoverFile");voiceSelect.innerHTML='<option value="">No voice-over</option>';audios.forEach(x=>{const o=document.createElement("option");o.value=String(assets.indexOf(x));o.textContent=x.path;voiceSelect.append(o)});voiceSelect.disabled=!audios.length;
-  const unsupportedProjects=assets.filter(x=>x.kind==="project"&&!/\.(?:edl|fcpxml|xml|json)$/i.test(x.path)).map(x=>x.path);status.textContent="ZIP analysed: "+videos.length+" video, "+audios.length+" audio, "+(counts.image||0)+" image, "+(counts.subtitle||0)+" subtitle file(s). Choose the main source video."+(unsupportedProjects.length?" Proprietary project files detected but not editable/importable here: "+unsupportedProjects.join(", ")+". Export an EDL/FCPXML/XML timeline from that editor.":"");
+  const unsupportedProjects=assets.filter(x=>x.kind==="project"&&!/\.(?:edl|fcpxml|xml|json)$/i.test(x.path)).map(x=>x.path);status.textContent="ZIP analysed: "+videos.length+" video, "+audios.length+" audio, "+(counts.image||0)+" image, "+(counts.subtitle||0)+" subtitle file(s). Choose the main source video."+(unsupportedProjects.length?" Proprietary project files detected but not editable/importable here: "+unsupportedProjects.join(", ")+". Export an EDL/FCPXML/XML timeline from that editor.":"");previewSelectedVideoSource();refreshVideoTimelineLane();
  }catch(error){status.textContent="Could not inspect ZIP: "+(error?.message||"Invalid or unsupported archive.")}}
 $("videoZipInput").addEventListener("change",e=>inspectVideoZip(e.target.files?.[0]));
+async function previewSelectedVideoSource(){
+ const video=$("videoSourcePreview"),meta=$("videoSourceMeta"),asset=luttapiVideoAssets.filter(x=>x.kind==="video")[Number($("videoMainFile").value)];
+ if(luttapiSourcePreviewUrl){URL.revokeObjectURL(luttapiSourcePreviewUrl);luttapiSourcePreviewUrl=null}
+ video.pause();video.removeAttribute("src");video.load();video.hidden=true;
+ if(!asset){meta.textContent="Choose a main source video to preview it before editing.";return}
+ try{
+  const blob=await asset.entry.async("blob");luttapiSourcePreviewUrl=URL.createObjectURL(blob);video.src=luttapiSourcePreviewUrl;video.hidden=false;
+  video.onloadedmetadata=()=>{meta.textContent=asset.path+" · "+video.videoWidth+"×"+video.videoHeight+" · "+(Number.isFinite(video.duration)?video.duration.toFixed(2)+" seconds":"duration unavailable")};
+  video.onerror=()=>{meta.textContent="Browser preview cannot decode this codec. The FFmpeg export may still support it."};
+ }catch(error){meta.textContent="Preview unavailable: "+(error?.message||"Could not read this source file.")}}
+function refreshVideoTimelineLane(){
+ const lane=$("videoTimelineLane");if(!lane)return;const videos=luttapiVideoAssets.filter(x=>x.kind==="video"),main=videos[Number($("videoMainFile").value)],selected=[...$("videoClipFiles").selectedOptions].map(o=>videos[Number(o.value)]).filter(Boolean);
+ const items=[...new Set([...(main?[main]:[]),...selected])];lane.innerHTML="";lane.hidden=!items.length;
+ items.forEach((asset,index)=>{const card=document.createElement("div");card.className="video-timeline-clip";card.draggable=true;card.dataset.path=asset.path;const name=document.createElement("b");name.textContent=(index+1)+". "+asset.path.split("/").pop();const sub=document.createElement("small");sub.textContent=asset.path===(main?.path||"")?"Main source":"Timeline clip";card.append(name,sub);card.addEventListener("dragstart",e=>{card.classList.add("dragging");e.dataTransfer.setData("text/plain",asset.path);e.dataTransfer.effectAllowed="move"});card.addEventListener("dragend",()=>card.classList.remove("dragging"));card.addEventListener("dragover",e=>{e.preventDefault();e.dataTransfer.dropEffect="move"});card.addEventListener("drop",e=>{e.preventDefault();const from=e.dataTransfer.getData("text/plain"),to=asset.path;if(!from||from===to)return;const paths=[...lane.querySelectorAll(".video-timeline-clip")].map(x=>x.dataset.path),fi=paths.indexOf(from),ti=paths.indexOf(to);if(fi<0||ti<0)return;paths.splice(ti,0,paths.splice(fi,1)[0]);$("videoClipOrder").value=paths.join("\\n");lane.querySelectorAll(".video-timeline-clip").forEach((node,i)=>{node.querySelector("b").textContent=(i+1)+". "+paths[i].split("/").pop();node.dataset.path=paths[i]})});lane.append(card)});
+ if(items.length)$("videoClipOrder").value=items.map(x=>x.path).join("\\n");
+}
+$("videoMainFile").addEventListener("change",()=>{previewSelectedVideoSource();refreshVideoTimelineLane()});
+$("videoClipFiles").addEventListener("change",refreshVideoTimelineLane);
+
 document.querySelectorAll(".video-tool-options input").forEach(input=>input.addEventListener("change",()=>{const chosen=[...document.querySelectorAll(".video-tool-options input:checked")].map(x=>x.value);$("videoEditPrompt").dataset.selectedTools=chosen.join(",")}));
 async function importVideoProjectTimeline(){
  const value=$("videoProjectFile").value;if(value==="")return;
@@ -662,6 +681,7 @@ async function editUploadedVideo(){
  }catch(error){$("videoEditStatus").textContent="Video edit failed: "+(error?.message||"Unknown FFmpeg error.")}finally{$("videoEditRun").disabled=false}
 }
 $("videoEditRun").addEventListener("click",editUploadedVideo);
+window.addEventListener("beforeunload",()=>{if(luttapiSourcePreviewUrl)URL.revokeObjectURL(luttapiSourcePreviewUrl);if(luttapiVideoOutputUrl)URL.revokeObjectURL(luttapiVideoOutputUrl)});
 $("videoGenerateButton").addEventListener("click",()=>{const p=$("videoGeneratePrompt").value.trim();if(!p){$("videoZipStatus").textContent="Describe the video you want to generate first.";return}$("toolPrompt").value=p;runTool()});
 const connectionTestButton=document.createElement("button");
 connectionTestButton.type="button";connectionTestButton.className="provider-option";connectionTestButton.setAttribute("role","menuitem");

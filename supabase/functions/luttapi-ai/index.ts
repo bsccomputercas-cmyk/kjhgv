@@ -85,16 +85,20 @@ async function downloadGeminiVideo(uri: string, key: string) {
 // Best-effort per-runtime guest abuse protection. This is not a global billing quota;
 // production-wide enforcement should use a shared store (e.g. Supabase/Redis).
 const ratePolicies: Record<string, { limit: number; windowMs: number }> = {
-  "media-search": { limit: 30, windowMs: 60_000 },
-  "music-recognize": { limit: 5, windowMs: 60_000 },
-  chat: { limit: 30, windowMs: 60_000 },
-  "image-plan": { limit: 10, windowMs: 60_000 },
-  "video-plan": { limit: 5, windowMs: 60_000 },
+  // These are shared, database-backed per-IP limits, not per-runtime memory counters.
+  // Keep expensive AI/media routes tighter than catalogue lookups.
+  "media-search": { limit: 20, windowMs: 60_000 },
+  "music-recognize": { limit: 3, windowMs: 60_000 },
+  chat: { limit: 15, windowMs: 60_000 },
+  "image-plan": { limit: 5, windowMs: 60_000 },
+  "video-plan": { limit: 3, windowMs: 60_000 },
+  "video-transcribe": { limit: 3, windowMs: 60_000 },
+  "video-translate": { limit: 5, windowMs: 60_000 },
   image: { limit: 1, windowMs: 60_000 },
   "image-flux": { limit: 1, windowMs: 60_000 },
   video: { limit: 1, windowMs: 60 * 60_000 },
-  "video-status": { limit: 30, windowMs: 60_000 },
-  "provider-test": { limit: 1, windowMs: 5 * 60_000 }
+  "video-status": { limit: 20, windowMs: 60_000 },
+  "provider-test": { limit: 1, windowMs: 10 * 60_000 }
 };
 
 async function globalRateLimit(req: Request, action: string) {
@@ -243,8 +247,22 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return response({ error: "Use POST." }, 405, origin);
 
   let body: Record<string, unknown>;
-  try { body = await req.json(); }
-  catch { return response({ error: "Invalid JSON request body." }, 400, origin); }
+  try {
+    const declaredLength = Number(req.headers.get("content-length") || 0);
+    if (Number.isFinite(declaredLength) && declaredLength > 15_000_000) {
+      return response({ error: "Request body is too large. Maximum request size is 15 MB." }, 413, origin);
+    }
+    const rawBody = await req.text();
+    if (new TextEncoder().encode(rawBody).byteLength > 15_000_000) {
+      return response({ error: "Request body is too large. Maximum request size is 15 MB." }, 413, origin);
+    }
+    body = JSON.parse(rawBody);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return response({ error: "Invalid JSON request body." }, 400, origin);
+    }
+  } catch {
+    return response({ error: "Invalid JSON request body." }, 400, origin);
+  }
 
   if (body.action === "health") {
     const providers = configured();

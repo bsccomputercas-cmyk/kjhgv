@@ -592,8 +592,36 @@ function speakLive(text){
  utterance.onerror=e=>{$("liveAvatar")?.classList.remove("speaking");$("liveStatus").textContent="Could not speak the reply ("+(e.error||"speech error")+"). Check device volume and browser sound permissions.";if(liveActive&&e.error!=="canceled")setTimeout(()=>startLiveRecognition(),500)};
  try{synth.resume();synth.speak(utterance);$("liveCaption").textContent="Luttapi: "+clean;return true}catch(error){$("liveStatus").textContent="Speech output failed: "+error.message;return false}
 }
+function createVoiceReminder(raw){
+ const said=String(raw||"").trim();
+ const match=said.match(/^(?:please\\s+)?remind\\s+me\\s+(?:to\\s+)?(.+?)\\s+(?:in\\s+(\\d+)\\s*(minutes?|mins?|hours?|hrs?|days?)|tomorrow(?:\\s+at\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?)?|today\\s+at\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?)\\s*[.!]?$/i);
+ if(!match)return false;
+ let due=new Date();
+ if(match[2]){
+  const n=Number(match[2]),unit=match[3].toLowerCase();
+  due=new Date(Date.now()+n*(unit.startsWith("m")?60000:unit.startsWith("h")?3600000:86400000));
+ }else{
+  const tomorrow=/tomorrow/i.test(said);if(tomorrow)due.setDate(due.getDate()+1);
+  const hour=Number(match[4]||match[7]),minute=Number(match[5]||match[8]||0),ampm=(match[6]||match[9]||"").toLowerCase();
+  if(!Number.isFinite(hour)||hour<1||hour>12||minute>59){speakLive("Please say a valid reminder time.");return true}
+  due.setHours((hour%12)+(ampm==="pm"?12:0),minute,0,0);
+  if(due.getTime()<=Date.now())due.setDate(due.getDate()+1);
+ }
+ const message=match[1].trim();
+ if(!message||due<=new Date()){speakLive("Please tell me what to remind you about and a future time.");return true}
+ if(typeof reminders==="undefined"||!Array.isArray(reminders)){speakLive("The reminders service is not ready. Please open Reminders once and try again.");return true}
+ const reminder={id:String(Date.now())+"-"+Math.random().toString(36).slice(2,8),message,due_at:due.toISOString(),status:"pending",created_at:new Date().toISOString(),delivered_at:null};
+ reminders.push(reminder);persistReminders();renderReminders();
+ const spoken=due.toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+ $("liveCaption").textContent="Reminder saved: "+message+" · "+spoken;
+ speakLive("Reminder saved. I will remind you to "+message+" at "+spoken+". Keep Luttapi open and allow notifications for delivery.");
+ return true;
+}
 function handleLiveCommand(raw){
  const said=String(raw||"").trim(),lower=said.toLowerCase();
+ if(createVoiceReminder(said))return true;
+ const toolIntent=lower.match(/^(?:please\\s+)?(?:open|start|launch|go to)\\s+(image|video|website|app|game|reminders?|voice|settings)\\s*(?:tool|studio|builder)?$/i);
+ if(toolIntent){const key=toolIntent[1].toLowerCase().replace(/s$/,"");openTool(key==="reminder"?"reminders":key);speakLive("Opening "+key+".");return true}
  const call=lower.match(/^(?:please\s+)?(?:call|phone|dial)\s+(.+)$/i);
  if(call){
   const target=call[1].trim(),digits=target.replace(/[^+\d]/g,"");

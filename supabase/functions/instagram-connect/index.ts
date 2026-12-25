@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const APP_URL = "https://bsccomputercas-cmyk.github.io/kjhgv/";
+const APP_URL = "https://luttapi-ai.onrender.com/";
 const APP_ORIGIN = new URL(APP_URL).origin;
 const CALLBACK_URL = SUPABASE_URL + "/functions/v1/instagram-connect?action=callback";
 const API_VERSION = "v25.0";
@@ -11,7 +11,7 @@ const API_VERSION = "v25.0";
 const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
 function reply(data: unknown, status = 200, headers: HeadersInit = {}) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": APP_ORIGIN, "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", ...headers } });
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", ...headers } });
 }
 function redirect(url: string) { return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store" } }); }
 function required(name: string) { const v = Deno.env.get(name); if (!v) throw new Error("Server setup incomplete: add " + name + " to Supabase Edge Function secrets."); return v; }
@@ -99,7 +99,7 @@ async function publishDueJobs() {
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: { "Access-Control-Allow-Origin": APP_ORIGIN, "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" } });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" } });
   const url = new URL(req.url);
   const action = url.searchParams.get("action") || (await req.clone().json().catch(()=>({}))).action || "";
   try {

@@ -72,3 +72,6 @@ The AI provider menu exposes ChatGPT through the OpenAI API connection using the
 
 - The current mobile application is an installable PWA, not a separately signed native Android APK.
 - App Control, background wake-word listening, Android device control, and external app automation are not connected. They require native app code or explicitly authorized integrations and must not be presented as active features.
+
+
+Release note: account sign-in, per-user cloud history, reminders, settings, and the latest AI provider request updates are included in the current source tree.

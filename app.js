@@ -78,7 +78,7 @@ function addPdfDownloadButton(bubble,content,title){
  bubble.append(button);
 }
 
-function isExplicitPdfRequest(text){const value=String(text||"");return /\b(pdf|portable document format)\b/i.test(value)&&(/\b(make|create|generate|download|export|prepare|convert|save|write|need|want)\b/i.test(value)||/ഉണ്ടാക്ക|തയ്യാറാക്ക|സൃഷ്ടിക്ക|വേണം|നൽകുക/u.test(value))}function addMessageActions(bubble,role,message,index){
+function isExplicitPdfRequest(text){const value=String(text||"").trim();if(!/\b(pdf|\.pdf|portable document format)\b/i.test(value))return false;return /\b(make|create|generate|download|export|prepare|convert|save|write|need|want|give|send|reply|answer|provide|attach|return|share|turn|convert|format|in|as)\b/i.test(value)||/ഉണ്ടാക്ക|തയ്യാറാക്ക|സൃഷ്ടിക്ക|വേണം|നൽകുക|തരൂ|ആയി/u.test(value)}function addMessageActions(bubble,role,message,index){
  const bar=document.createElement("div");bar.className="luttapi-message-actions";bar.style.cssText="display:flex;flex-wrap:wrap;gap:7px;margin-top:10px";
  const make=(label,handler)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.style.cssText="border:1px solid var(--border,#444);border-radius:8px;padding:6px 10px;background:transparent;color:inherit;font:500 12px inherit;cursor:pointer";b.addEventListener("click",handler);bar.append(b);return b};
  make("Copy",async()=>{try{await navigator.clipboard.writeText(String(message.content||""));notify("Copied to clipboard.")}catch{notify("Clipboard access is unavailable in this browser.")}});

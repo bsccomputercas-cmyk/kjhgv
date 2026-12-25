@@ -46,20 +46,10 @@ function chooseProvider(text){const p=text.toLowerCase();if(/(code|debug|program
 async function askProvider(which,history,strict=true){const d=await callFunction({action:"chat",provider:which,model:providerInfo[which].model,strict_provider:strict,messages:[{role:"system",content:LUTTAPI_SYSTEM+(preferredLanguage!=="auto"?"\nAlways respond in "+preferredLanguage+".":"")},...history]});if(typeof d.text!=="string"||!d.text.trim())throw new Error((providerInfo[which]?.label||which)+" returned an empty answer.");return d.text.trim()}
 async function askOne(which,history){return askProvider(which,history,true)}
 async function askAuto(history,userText){
- const health=await getProviderHealth();
- const available=new Set(health.available||[]);
- // Prefer the strongest configured general-purpose models; automatically move on
- // when a provider is unconfigured, rate-limited, unavailable, or returns no text.
- const order=["openai","gemini","groq","anthropic"].filter(name=>available.has(name));
- if(!order.length)throw new Error("No AI provider API keys are configured on the server. Add at least one provider key in Supabase Edge Function secrets.");
- const failures=[];
- for(const name of order){
-  try{
-   const text=await askProvider(name,history,true);
-   return {provider:name,text,fallbacks:failures};
-  }catch(error){failures.push(name+": "+String(error?.message||error).slice(0,220))}
- }
- throw new Error("Luttapi Auto tried all configured AI providers but none returned an answer. "+failures.join(" | "));
+ const messages=[{role:"system",content:LUTTAPI_SYSTEM+(preferredLanguage!=="auto"?"\nAlways respond in "+preferredLanguage+".":"")},...history];
+ const result=await callFunction({action:"chat",provider:"auto",strict_provider:false,messages});
+ if(typeof result.text!=="string"||!result.text.trim())throw new Error("Luttapi Auto received an empty response from its AI provider router.");
+ return {provider:result.provider||"auto",text:result.text.trim(),fallbacks:result.provider_status||[]};
 }
 async function askCompare(history){const health=await getProviderHealth();const jobs=(health.available||[]).filter(p=>providerInfo[p]);if(!jobs.length)throw new Error("No AI provider API keys are configured on the server.");const results=await Promise.all(jobs.map(async which=>({which,result:await askProvider(which,history,true).then(text=>({text})).catch(error=>({error:error.message}))})));return results.map(x=>"【"+providerInfo[x.which].label+"】\n"+(x.result.text||"Unavailable: "+x.result.error)).join("\n\n────────────────\n\n")+(jobs.length<4?"\n\nOnly configured providers were queried.":"")}
 

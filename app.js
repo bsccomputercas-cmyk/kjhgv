@@ -312,21 +312,66 @@ async function testAIConnections(){
  }catch(error){addBubble("assistant","Connection test failed: "+(error?.message||"Unknown error."))}
  finally{setBusy(false)}
 }
+let luttapiVideoArchive=null,luttapiVideoAssets=[],luttapiFfmpeg=null,luttapiVideoOutputUrl=null;
 async function inspectVideoZip(file){
- const status=$("videoZipStatus"),report=$("videoAssetReport");report.hidden=true;report.textContent="";
- if(!file)return;status.textContent="Opening archive and inventorying media files…";
+ const status=$("videoZipStatus"),report=$("videoAssetReport");report.hidden=true;report.textContent="";luttapiVideoArchive=null;luttapiVideoAssets=[];
+ if(!file)return;status.textContent="Opening ZIP and analysing media inventory…";
  try{
   const JSZip=(await import("https://esm.sh/jszip@3.10.1")).default;
-  const zip=await JSZip.loadAsync(file);const assets=[];let total=0;
+  const zip=await JSZip.loadAsync(file);const assets=[];
   const kinds={video:["mp4","mov","m4v","webm","mkv","avi","mpeg","mpg","3gp"],audio:["mp3","wav","m4a","aac","ogg","flac","opus"],image:["jpg","jpeg","png","webp","gif","bmp","tif","tiff"],subtitle:["srt","vtt","ass","ssa"],project:["xml","edl","fcpxml","prproj","drp","aep","json"]};
-  const walk=async(archive,prefix="",depth=0)=>{for(const [name,entry] of Object.entries(archive.files)){if(entry.dir||name.startsWith("__MACOSX/"))continue;const path=prefix+name;const ext=(name.split(".").pop()||"").toLowerCase();let kind=Object.keys(kinds).find(k=>kinds[k].includes(ext))||"other";assets.push({path,kind});if(ext==="zip"&&depth<2){try{const nested=await JSZip.loadAsync(await entry.async("uint8array"));await walk(nested,path+"!/",depth+1)}catch{assets.push({path:path+" (nested archive could not be opened)",kind:"other"})}}}};
-  await walk(zip);const counts={};for(const x of assets)counts[x.kind]=(counts[x.kind]||0)+1;
-  const lines=["Archive: "+file.name,"Files inventoried: "+assets.length,...Object.entries(counts).map(([k,v])=>k+": "+v),"",...assets.slice(0,150).map(x=>"["+x.kind.toUpperCase()+"] "+x.path)];if(assets.length>150)lines.push("…and "+(assets.length-150)+" more files.");
-  report.textContent=lines.join("\\n");report.hidden=false;
-  status.textContent="Archive inspected. "+(counts.video||0)+" video · "+(counts.audio||0)+" audio · "+(counts.image||0)+" image · "+(counts.subtitle||0)+" subtitle file(s).";
+  const walk=async(archive,prefix="",depth=0)=>{for(const [name,entry] of Object.entries(archive.files)){if(entry.dir||name.startsWith("__MACOSX/"))continue;const path=prefix+name,ext=(name.split(".").pop()||"").toLowerCase();if(ext==="zip"&&depth<2){try{await walk(await JSZip.loadAsync(await entry.async("uint8array")),path+"!/",depth+1)}catch{assets.push({path,kind:"nested-zip-error"})}continue}const kind=Object.keys(kinds).find(k=>kinds[k].includes(ext))||"other";assets.push({path,kind,entry})}};
+  await walk(zip);luttapiVideoArchive=zip;luttapiVideoAssets=assets;
+  const counts={};for(const x of assets)counts[x.kind]=(counts[x.kind]||0)+1;
+  const lines=["Archive: "+file.name,"Files inventoried: "+assets.length,...Object.entries(counts).map(([k,v])=>k+": "+v),"",...assets.slice(0,200).map(x=>"["+x.kind.toUpperCase()+"] "+x.path)];if(assets.length>200)lines.push("…and "+(assets.length-200)+" more files.");
+  report.textContent=lines.join("\n");report.hidden=false;
+  const videos=assets.filter(x=>x.kind==="video"),audios=assets.filter(x=>x.kind==="audio");
+  const videoSelect=$("videoMainFile");videoSelect.innerHTML="";videos.forEach((x,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=x.path;videoSelect.append(o)});videoSelect.disabled=!videos.length;
+  const audioSelect=$("videoAudioFile");audioSelect.innerHTML='<option value="">Keep original audio</option>';audios.forEach(x=>{const o=document.createElement("option");o.value=assets.indexOf(x);o.textContent=x.path;audioSelect.append(o)});audioSelect.disabled=!audios.length;
+  status.textContent="ZIP analysed: "+videos.length+" video, "+audios.length+" audio, "+(counts.image||0)+" image, "+(counts.subtitle||0)+" subtitle file(s). Choose the main source video.";
  }catch(error){status.textContent="Could not inspect ZIP: "+(error?.message||"Invalid or unsupported archive.")}}
 $("videoZipInput").addEventListener("change",e=>inspectVideoZip(e.target.files?.[0]));
 document.querySelectorAll(".video-tool-options input").forEach(input=>input.addEventListener("change",()=>{const chosen=[...document.querySelectorAll(".video-tool-options input:checked")].map(x=>x.value);$("videoEditPrompt").dataset.selectedTools=chosen.join(",")}));
+async function loadLuttapiFFmpeg(){
+ if(luttapiFfmpeg)return luttapiFfmpeg;
+ $("videoEditStatus").textContent="Loading the browser video-editing engine (FFmpeg)…";
+ const [{FFmpeg},{fetchFile,toBlobURL}]=await Promise.all([import("https://esm.sh/@ffmpeg/ffmpeg@0.12.15"),import("https://esm.sh/@ffmpeg/util@0.12.2")]);
+ const ffmpeg=new FFmpeg();ffmpeg.on("progress",({progress})=>{$("videoEditStatus").textContent="Rendering video… "+Math.max(0,Math.min(100,Math.round(progress*100)))+"%"});ffmpeg.on("log",({message})=>{if(/error/i.test(message))$("videoEditStatus").textContent=message.slice(0,240)});
+ const base="https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd";
+ await ffmpeg.load({coreURL:await toBlobURL(base+"/ffmpeg-core.js","text/javascript"),wasmURL:await toBlobURL(base+"/ffmpeg-core.wasm","application/wasm")});
+ ffmpeg.__fetchFile=fetchFile;luttapiFfmpeg=ffmpeg;return ffmpeg;
+}
+async function editUploadedVideo(){
+ if(!luttapiVideoAssets.length){$("videoEditStatus").textContent="Upload a ZIP containing at least one supported video file.";return}
+ const seconds=Number($("videoOutputSeconds").value),videoIndex=Number($("videoMainFile").value),videoAsset=luttapiVideoAssets.filter(x=>x.kind==="video")[videoIndex];
+ if(!Number.isFinite(seconds)||seconds<1||seconds>3600){$("videoEditStatus").textContent="Please enter how many seconds you need (1–3600).";$("videoOutputSeconds").focus();return}
+ if(!videoAsset){$("videoEditStatus").textContent="Choose the main source video.";return}
+ const prompt=$("videoEditPrompt").value.trim(),tools=[...document.querySelectorAll(".video-tool-options input:checked")].map(x=>x.value);
+ const requested=prompt+" "+tools.join(" ");
+ const startMatch=requested.match(/(?:trim|cut|remove|skip)\s+(?:the\s+)?(?:first\s+)?(\d+(?:\.\d+)?)\s*(?:seconds?|secs?)\s*(?:from\s+the\s+)?(?:beginning|start)?/i);
+ const ffmpeg=await loadLuttapiFFmpeg();$("videoEditRun").disabled=true;
+ let outputName="luttapi-edited-video.mp4";
+ try{
+  const fetchFile=ffmpeg.__fetchFile;const ext=(videoAsset.path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"");const inputName="source."+ext;
+  const bytes=await videoAsset.entry.async("uint8array");await ffmpeg.writeFile(inputName,bytes);
+  const args=["-i",inputName];const audioChoice=$("videoAudioFile").value;
+  if(audioChoice!==""){const audioAsset=luttapiVideoAssets[Number(audioChoice)];const audioExt=(audioAsset.path.split(".").pop()||"mp3").toLowerCase().replace(/[^a-z0-9]/g,"");const audioName="replacement."+audioExt;await ffmpeg.writeFile(audioName,await audioAsset.entry.async("uint8array"));args.push("-i",audioName)}
+  if(startMatch)args.push("-ss",String(Number(startMatch[1])));
+  args.push("-t",String(seconds));
+  const resolution=$("videoResolution").value;if(resolution!=="original")args.push("-vf","scale="+resolution.replace("x",":")+" :force_original_aspect_ratio=decrease".replace(" ",""));
+  const fps=$("videoFrameRate").value;if(fps!=="original")args.push("-r",fps);
+  if(audioChoice!=="")args.push("-map","0:v:0","-map","1:a:0","-shortest");else args.push("-map","0:v:0","-map","0:a?");
+  args.push("-c:v","libx264","-preset","ultrafast","-crf",$("videoQuality").value==="small"?"28":$("videoQuality").value==="lossless"?"18":"23","-c:a","aac","-b:a","192k","-movflags","+faststart",outputName);
+  $("videoEditStatus").textContent="Applying requested supported edits and preserving the original audio unless you selected a replacement…";
+  const exit=await ffmpeg.exec(args);if(exit!==0)throw new Error("FFmpeg could not process this source. Try MP4/MOV/WebM or a smaller file.");
+  const out=await ffmpeg.readFile(outputName);if(!out?.length)throw new Error("The editor returned an empty video.");
+  if(luttapiVideoOutputUrl)URL.revokeObjectURL(luttapiVideoOutputUrl);
+  luttapiVideoOutputUrl=URL.createObjectURL(new Blob([out.buffer],{type:"video/mp4"}));
+  $("videoEditedPreview").src=luttapiVideoOutputUrl;$("videoEditedPreview").hidden=false;$("videoEditedDownload").href=luttapiVideoOutputUrl;$("videoEditedDownload").hidden=false;
+  $("videoEditStatus").textContent="Finished: MP4 exported at up to "+seconds+" seconds. Source ZIP and original files were not changed."+(requested.trim()?" Note: only duration, optional beginning trim, replacement audio, resolution and frame rate are currently executed; other requested effects are not yet available in this first renderer.":"");
+ }catch(error){$("videoEditStatus").textContent="Video edit failed: "+(error?.message||"Unknown FFmpeg error.")}finally{$("videoEditRun").disabled=false}
+}
+$("videoEditRun").addEventListener("click",editUploadedVideo);
 $("videoGenerateButton").addEventListener("click",()=>{const p=$("videoGeneratePrompt").value.trim();if(!p){$("videoZipStatus").textContent="Describe the video you want to generate first.";return}$("toolPrompt").value=p;runTool()});
 const connectionTestButton=document.createElement("button");
 connectionTestButton.type="button";connectionTestButton.className="provider-option";connectionTestButton.setAttribute("role","menuitem");

@@ -148,6 +148,12 @@ async function identifyLiveSong(){
   if(!clientKey||!clientKey.trim()){status.textContent="Music recognition needs a free AcoustID application key. You can add it the next time you tap Identify song.";return}
   clientKey=clientKey.trim();localStorage.setItem("luttapi_acoustid_client_key",clientKey);
  }
+ let userKey=localStorage.getItem("luttapi_acoustid_user_key")||"";
+ if(!userKey){
+  userKey=prompt("Paste your personal AcoustID user API key from https://acoustid.org/api-key. AcoustID says this will be required for lookups from 1 January 2027. This is your personal key; it is stored only in this browser.");
+  if(!userKey||!userKey.trim()){status.textContent="A personal AcoustID user key is required for current/future AcoustID lookup. You can add it next time.";return}
+  userKey=userKey.trim();localStorage.setItem("luttapi_acoustid_user_key",userKey);
+ }
  button.disabled=true;resultRoot?.replaceChildren();let stream=null,recorder=null,chunks=[];
  try{
   if(liveActive)stopLiveVoice();
@@ -176,7 +182,7 @@ async function identifyLiveSong(){
   const fingerprint=chroma.fingerprintFromSamples(audioBuffer.sampleRate,channels,samples);
   if(!fingerprint?.compressed)throw new Error("Could not create an audio fingerprint. Try a longer, clearer recording.");
   status.textContent="Searching the free AcoustID music fingerprint database…";
-  const params=new URLSearchParams({client:clientKey,duration:String(Math.round(audioBuffer.duration)),fingerprint:fingerprint.compressed,meta:"recordings,releasegroups"});
+  const params=new URLSearchParams({client:clientKey,user:userKey,duration:String(Math.round(audioBuffer.duration)),fingerprint:fingerprint.compressed,meta:"recordings,releasegroups"});
   let acoustidData=null,acoustidError=null;
   try{
    const response=await fetch("https://api.acoustid.org/v2/lookup",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params.toString()});

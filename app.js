@@ -119,7 +119,7 @@ async function enrichWithResearch(history){
 
 function isChatGPTConnectIntent(text){
  const p=String(text||"").toLowerCase();
- return /\b(connect|link|integrate|work together|collaborate)\b[\s\\S]{0,70}\b(chat\s*gpt|chatgpt|openai)\b|\b(chat\s*gpt|chatgpt|openai)\b[\s\\S]{0,70}\b(connect|link|integrate|work together|collaborate)\b/.test(p);
+ return /\b(connect|link|integrate|work together|collaborate)\b[\s\S]{0,70}\b(chat\s*gpt|chatgpt|openai)\b|\b(chat\s*gpt|chatgpt|openai)\b[\s\S]{0,70}\b(connect|link|integrate|work together|collaborate)\b/.test(p);
 }
 async function showChatGPTConnectPrompt(userText="Connect ChatGPT to Luttapi Auto"){
  try{await ensureGuestSession()}catch(e){addBubble("assistant","Please sign in or continue as guest before connecting ChatGPT.");return}

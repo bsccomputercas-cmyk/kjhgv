@@ -511,14 +511,47 @@ function startLiveRecognition(){
 }
 function openLiveVoice(){const panel=$("liveVoicePanel");panel.hidden=false;$("liveCaption").textContent="Speak naturally. Luttapi will listen and reply aloud.";$("liveStatus").textContent="Ready. Tap Start talking and allow microphone access."}
 function beginLiveVoice(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$("liveStatus").textContent="This browser does not support live speech recognition. Use Chrome or Edge.";return}liveActive=true;$("liveStart").disabled=true;$("liveStop").disabled=false;startLiveRecognition()}
-function exportChatPDF(){
- if(!current||!current.messages?.length){$("voiceStatus").textContent="There is no conversation to export yet.";return}
- const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
- const title=esc(current.title||"Luttapi conversation");
- const rows=current.messages.filter(m=>!m.transient_error).map(m=>'<article><h2>'+esc(m.role==="assistant"?"Luttapi":"You")+'</h2><p>'+esc(m.content).replace(/\n/g,"<br>")+'</p></article>').join("");
- const win=window.open("","_blank");if(!win){$("voiceStatus").textContent="Allow pop-ups to create your PDF.";return}
- win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+title+'</title><style>body{font:14px/1.6 Arial,sans-serif;color:#172033;max-width:800px;margin:40px auto;padding:0 24px}h1{font-size:24px}article{border-bottom:1px solid #ddd;padding:12px 0;break-inside:avoid}h2{font-size:13px;color:#3458a4}p{overflow-wrap:anywhere}@media print{body{margin:12mm auto;padding:0}}</style></head><body><h1>'+title+'</h1><p>Exported from Luttapi Auto · '+new Date().toLocaleString()+'</p>'+rows+'<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),300))<\/script></body></html>');
- win.document.close();$("voiceStatus").textContent="PDF print view opened. Choose Save as PDF in the print dialog.";
+let lastGeneratedChatPdf=null;
+async function createChatPDF(){
+ if(!current||!current.messages?.length)throw new Error("There is no conversation to export yet.");
+ const {jsPDF}=await import("https://esm.sh/jspdf@2.5.2");
+ const doc=new jsPDF({unit:"mm",format:"a4"});
+ const margin=16,pageWidth=210,pageHeight=297,maxWidth=pageWidth-margin*2;
+ let y=20;
+ const title=String(current.title||"Luttapi conversation").slice(0,180);
+ doc.setProperties({title,subject:"Conversation exported from Luttapi AI",creator:"Luttapi AI"});
+ doc.setFont("helvetica","bold");doc.setFontSize(19);doc.text(doc.splitTextToSize(title,maxWidth),margin,y);
+ y+=Math.max(9,doc.splitTextToSize(title,maxWidth).length*8)+3;
+ doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(105);doc.text("Exported from Luttapi AI · "+new Date().toLocaleString(),margin,y);y+=10;
+ for(const message of current.messages.filter(m=>!m.transient_error)){
+  const role=message.role==="assistant"?"Luttapi AI":"You";
+  const content=String(message.content||"").replace(/\r/g,"").slice(0,50000);
+  doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(91,76,180);
+  if(y>pageHeight-22){doc.addPage();y=18}doc.text(role,margin,y);y+=6;
+  doc.setFont("helvetica","normal");doc.setFontSize(10);doc.setTextColor(35);
+  const paragraphs=content.split("\n").flatMap(line=>doc.splitTextToSize(line||" ",maxWidth));
+  for(const line of paragraphs){if(y>pageHeight-17){doc.addPage();y=18}doc.text(line,margin,y);y+=5}
+  y+=5;
+ }
+ const blob=doc.output("blob");
+ const file=new File([blob],"luttapi-conversation-"+new Date().toISOString().slice(0,10)+".pdf",{type:"application/pdf"});
+ lastGeneratedChatPdf=file;
+ return file;
+}
+async function exportChatPDF(){
+ const status=$("voiceStatus"),button=$("pdfBtn");if(button)button.disabled=true;
+ try{const file=await createChatPDF();const url=URL.createObjectURL(file);const a=document.createElement("a");a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);if(status)status.textContent="PDF created and downloaded: "+file.name}
+ catch(e){if(status)status.textContent="Could not create PDF: "+(e?.message||"Try again or check your connection.")}
+ finally{if(button)button.disabled=false}
+}
+async function shareChatPDF(){
+ const status=$("voiceStatus"),button=$("sharePdfBtn");if(button)button.disabled=true;
+ try{
+  const file=lastGeneratedChatPdf||await createChatPDF();
+  if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:"Luttapi AI conversation",text:"Conversation exported from Luttapi AI."});if(status)status.textContent="PDF shared."}
+  else{const url=URL.createObjectURL(file);const a=document.createElement("a");a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);if(status)status.textContent="File sharing is not supported here. PDF downloaded; attach it to your preferred app."}
+ }catch(e){if(e?.name!=="AbortError"&&status)status.textContent="Could not share PDF: "+(e?.message||"Try downloading it instead.")}
+ finally{if(button)button.disabled=false}
 }
 
 function voiceOutputEnabled(){return localStorage.getItem("luttapi_voice_output")!=="false"}

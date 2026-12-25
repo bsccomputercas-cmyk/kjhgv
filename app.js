@@ -326,6 +326,10 @@ async function inspectVideoZip(file){
   const lines=["Archive: "+file.name,"Files inventoried: "+assets.length,...Object.entries(counts).map(([k,v])=>k+": "+v),"",...assets.slice(0,200).map(x=>"["+x.kind.toUpperCase()+"] "+x.path)];if(assets.length>200)lines.push("…and "+(assets.length-200)+" more files.");
   report.textContent=lines.join("\n");report.hidden=false;
   const videos=assets.filter(x=>x.kind==="video"),audios=assets.filter(x=>x.kind==="audio");
+  const clipSelect=$("videoClipFiles");clipSelect.innerHTML="";videos.forEach((x,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=x.path;clipSelect.append(o)});clipSelect.disabled=!videos.length;if(videos.length)clipSelect.options[0].selected=true;
+  const subtitleSelect=$("videoSubtitleFile");subtitleSelect.innerHTML='<option value="">No subtitles</option>';assets.filter(x=>x.kind==="subtitle"&&/\\.(?:srt|vtt)$/i.test(x.path)).forEach(x=>{const o=document.createElement("option");o.value=String(assets.indexOf(x));o.textContent=x.path;subtitleSelect.append(o)});subtitleSelect.disabled=subtitleSelect.options.length<2;
+  const watermarkSelect=$("videoWatermarkFile");watermarkSelect.innerHTML='<option value="">No watermark</option>';assets.filter(x=>x.kind==="image").forEach(x=>{const o=document.createElement("option");o.value=String(assets.indexOf(x));o.textContent=x.path;watermarkSelect.append(o)});watermarkSelect.disabled=watermarkSelect.options.length<2;
+
   const videoSelect=$("videoMainFile");videoSelect.innerHTML="";videos.forEach((x,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=x.path;videoSelect.append(o)});videoSelect.disabled=!videos.length;
   const audioSelect=$("videoAudioFile");audioSelect.innerHTML='<option value="">Keep original audio</option>';audios.forEach(x=>{const o=document.createElement("option");o.value=assets.indexOf(x);o.textContent=x.path;audioSelect.append(o)});audioSelect.disabled=!audios.length;
   status.textContent="ZIP analysed: "+videos.length+" video, "+audios.length+" audio, "+(counts.image||0)+" image, "+(counts.subtitle||0)+" subtitle file(s). Choose the main source video.";
@@ -349,68 +353,102 @@ async function requestVideoEditPlan(prompt,seconds,videoAsset,tools,frames){
  const raw=String(d.text||"").trim().replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,""),p=JSON.parse(raw),n=(v,lo,hi,def)=>Number.isFinite(Number(v))?Math.max(lo,Math.min(hi,Number(v))):def;
  return {trim_start:n(p.trim_start,0,3600,0),trim_end:p.trim_end==null?null:n(p.trim_end,0,7200,null),speed:n(p.speed,.25,4,1),reverse:p.reverse===true,mute:p.mute===true,volume:n(p.volume,0,3,1),brightness:n(p.brightness,-1,1,0),contrast:n(p.contrast,.5,2,1),saturation:n(p.saturation,0,3,1),grayscale:p.grayscale===true,blur:n(p.blur,0,20,0),rotate:[0,90,180,270].includes(Number(p.rotate))?Number(p.rotate):0,fade_in:n(p.fade_in,0,10,0),fade_out:n(p.fade_out,0,10,0),unsupported:Array.isArray(p.unsupported)?p.unsupported.map(x=>String(x).slice(0,180)).slice(0,12):[]};
 }
+function parseSrtCues(raw){
+ const text=raw.replace(/\r/g,"").replace(/^\uFEFF/,"");
+ const blocks=text.split(/\n\s*\n/);const cues=[];
+ const toSec=s=>{const m=s.trim().match(/(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{3})/);return m?(Number(m[1]||0)*3600+Number(m[2])*60+Number(m[3])+Number(m[4])/1000):null};
+ for(const block of blocks){const lines=block.split("\n").map(x=>x.trim()).filter(Boolean);const ti=lines.findIndex(x=>x.includes("-->"));if(ti<0)continue;const parts=lines[ti].split("-->").map(x=>x.trim().split(/\s+/)[0]);const start=toSec(parts[0]),end=toSec(parts[1]);const caption=lines.slice(ti+1).join(" ");if(start!==null&&end!==null&&end>start&&caption)cues.push({start,end,text:caption})}
+ return cues.slice(0,150);
+}
+function canvasPngBytes(canvas){return new Promise((resolve,reject)=>canvas.toBlob(async b=>{if(!b){reject(new Error("Could not create an overlay image."));return}resolve(new Uint8Array(await b.arrayBuffer()))},"image/png"))}
+async function makeTextOverlay(text,kind="title"){
+ const canvas=document.createElement("canvas");canvas.width=1280;canvas.height=720;const c=canvas.getContext("2d");c.clearRect(0,0,1280,720);
+ c.textAlign="center";c.textBaseline="middle";c.lineJoin="round";
+ if(kind==="title"){c.font="bold 54px Arial";c.lineWidth=7;c.strokeStyle="rgba(0,0,0,.88)";c.fillStyle="#fff";const words=text.split(/\s+/);let lines=[],line="";for(const w of words){const test=line?line+" "+w:w;if(c.measureText(test).width>1120&&line){lines.push(line);line=w}else line=test}if(line)lines.push(line);lines.slice(0,3).forEach((s,i)=>{const y=110+i*66;c.strokeText(s,640,y);c.fillText(s,640,y)})}
+ else{c.font="bold 34px Arial";c.lineWidth=5;c.strokeStyle="rgba(0,0,0,.9)";c.fillStyle="#fff";c.strokeText(text,640,650);c.fillText(text,640,650)}
+ return canvasPngBytes(canvas);
+}
+async function makeSubtitleOverlay(text){
+ const canvas=document.createElement("canvas");canvas.width=1280;canvas.height=720;const c=canvas.getContext("2d");c.clearRect(0,0,1280,720);c.font="bold 30px Arial";c.textAlign="center";c.textBaseline="middle";
+ const words=text.replace(/<[^>]*>/g,"").split(/\s+/);let lines=[],line="";for(const w of words){const test=line?line+" "+w:w;if(c.measureText(test).width>1120&&line){lines.push(line);line=w}else line=test}if(line)lines.push(line);
+ const shown=lines.slice(0,3),height=shown.length*40,y0=650-height/2;c.fillStyle="rgba(0,0,0,.68)";c.fillRect(50,y0-18,1180,height+36);
+ c.fillStyle="#fff";shown.forEach((s,i)=>c.fillText(s,640,y0+i*40));return canvasPngBytes(canvas);
+}
+async function videoDurationFromAsset(asset){
+ const blob=new Blob([await asset.entry.async("uint8array")]);const url=URL.createObjectURL(blob);
+ try{return await new Promise((resolve,reject)=>{const v=document.createElement("video");v.preload="metadata";v.onloadedmetadata=()=>{const d=v.duration;v.src="";resolve(Number.isFinite(d)?d:0)};v.onerror=()=>reject(new Error("Could not read duration for "+asset.path));v.src=url})}finally{URL.revokeObjectURL(url)}
+}
+async function hasAudioStream(ffmpeg,name){try{return (await ffmpeg.exec(["-i",name,"-map","0:a:0","-t","0.05","-f","null","-"]))===0}catch{return false}}
 async function editUploadedVideo(){
  if(!luttapiVideoAssets.length){$("videoEditStatus").textContent="Upload a ZIP containing at least one supported video file.";return}
- const seconds=Number($("videoOutputSeconds").value),videoIndex=Number($("videoMainFile").value),videoAsset=luttapiVideoAssets.filter(x=>x.kind==="video")[videoIndex];
+ const seconds=Number($("videoOutputSeconds").value),videos=luttapiVideoAssets.filter(x=>x.kind==="video"),main=videos[Number($("videoMainFile").value)];
  if(!Number.isFinite(seconds)||seconds<1||seconds>3600){$("videoEditStatus").textContent="Please enter how many seconds you need (1–3600).";$("videoOutputSeconds").focus();return}
- if(!videoAsset){$("videoEditStatus").textContent="Choose the main source video.";return}
+ if(!main){$("videoEditStatus").textContent="Choose the main source video.";return}
  const prompt=$("videoEditPrompt").value.trim(),tools=[...document.querySelectorAll(".video-tool-options input:checked")].map(x=>x.value);
- let ffmpeg,plan; $("videoEditRun").disabled=true;const outputName="luttapi-edited-video.mp4";
+ let ffmpeg,plan; $("videoEditRun").disabled=true;const outputName="luttapi-edited-video.mp4";$("videoExtraOutputs").hidden=true;$("videoThumbnailPreview").hidden=true;
  try{
-  $("videoEditStatus").textContent="Loading FFmpeg and extracting source-video keyframes for visual AI analysis…";
-  ffmpeg=await loadLuttapiFFmpeg();
-  const ext=(videoAsset.path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,""),inputName="source."+ext;
-  await ffmpeg.writeFile(inputName,await videoAsset.entry.async("uint8array"));
+  $("videoEditStatus").textContent="Loading FFmpeg and analysing the source video…";ffmpeg=await loadLuttapiFFmpeg();
+  let selected=[...$("videoClipFiles").selectedOptions].map(o=>videos[Number(o.value)]).filter(Boolean);
+  if(!selected.length)selected=[main];
+  const order=$("videoClipOrder").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  if(order.length){const reordered=order.map(path=>selected.find(x=>x.path===path)||videos.find(x=>x.path===path)).filter(Boolean);if(reordered.length!==selected.length||new Set(reordered).size!==selected.length)throw new Error("Clip order must list every selected clip exactly once, using its exact ZIP path.");selected=reordered}
+  const inputNames=[];
+  for(let i=0;i<selected.length;i++){const ext=(selected[i].path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"");const name="clip-"+i+"."+ext;await ffmpeg.writeFile(name,await selected[i].entry.async("uint8array"));inputNames.push(name)}
   const frames=[];
-  for(let j=0;j<3;j++){
-   const at=j===0?0:Math.max(0,seconds*(j===1?.33:.66));
-   try{
-    const frameName="luttapi-analysis-"+j+".jpg";
-    const frameExit=await ffmpeg.exec(["-ss",String(at),"-i",inputName,"-frames:v","1","-vf","scale=512:-1","-q:v","8",frameName]);
-    if(frameExit===0){const bytes=await ffmpeg.readFile(frameName);if(bytes?.length){let binary="";for(let k=0;k<bytes.length;k+=0x8000)binary+=String.fromCharCode(...bytes.subarray(k,k+0x8000));frames.push({mime_type:"image/jpeg",label:"Source video keyframe at "+at.toFixed(1)+" seconds",data:btoa(binary)})}}
-   }catch(_frameError){}
+  for(let j=0;j<3;j++){const at=j===0?0:Math.max(0,seconds*(j===1?.33:.66));try{const fn="luttapi-analysis-"+j+".jpg";if(await ffmpeg.exec(["-ss",String(at),"-i",inputNames[0],"-frames:v","1","-vf","scale=512:-1","-q:v","8",fn])===0){const bytes=await ffmpeg.readFile(fn);if(bytes?.length){let b="";for(let k=0;k<bytes.length;k+=32768)b+=String.fromCharCode(...bytes.subarray(k,k+32768));frames.push({mime_type:"image/jpeg",label:"Source keyframe "+at.toFixed(1)+"s",data:btoa(b)})}}}catch{}}
+  if(frames.length<4){const img=luttapiVideoAssets.find(x=>x.kind==="image"&&/\.(jpe?g|png)$/i.test(x.path));if(img){const raw=await img.entry.async("uint8array");if(raw.length<260000){let b="";for(let k=0;k<raw.length;k+=32768)b+=String.fromCharCode(...raw.subarray(k,k+32768));frames.push({mime_type:/\.png$/i.test(img.path)?"image/png":"image/jpeg",label:"Reference image "+img.path,data:btoa(b)})}}}
+  $("videoEditStatus").textContent="Luttapi AI is analysing the source frames and ZIP inventory…";plan=await requestVideoEditPlan(prompt,seconds,main,tools,frames);
+  const manualStart=$("videoTrimStart").value.trim(),manualEnd=$("videoTrimEnd").value.trim();if(manualStart!=="")plan.trim_start=Math.max(0,Number(manualStart));if(manualEnd!=="")plan.trim_end=Math.max(0,Number(manualEnd));if(plan.trim_end!=null&&plan.trim_end<=plan.trim_start)throw new Error("Trim end must be greater than trim start.");
+  const durations=[];for(const asset of selected)durations.push(await videoDurationFromAsset(asset));const totalDuration=durations.reduce((x,y)=>x+y,0);
+  if(!totalDuration)throw new Error("Could not determine source duration.");
+  let cursor=0;const timeline=[];for(let i=0;i<durations.length;i++){timeline.push({start:cursor,end:cursor+durations[i],input:i});cursor+=durations[i]}
+  const trimStart=Math.min(plan.trim_start,totalDuration),trimEnd=Math.min(plan.trim_end==null?totalDuration:plan.trim_end,totalDuration);if(trimEnd<=trimStart)throw new Error("Trim range is outside the source footage.");
+  let keep=[[trimStart,trimEnd]];
+  const cuts=$("videoRemoveRanges").value.trim();if(cuts){const removed=cuts.split(",").map(s=>s.trim().split(/[-–]/).map(Number)).filter(x=>x.length===2&&x.every(Number.isFinite)&&x[1]>x[0]).sort((x,y)=>x[0]-y[0]);for(const [rs,re] of removed){const next=[];for(const [ks,ke] of keep){if(re<=ks||rs>=ke)next.push([ks,ke]);else{if(rs>ks)next.push([ks,rs]);if(re<ke)next.push([re,ke])}}keep=next}if(!keep.length)throw new Error("The selected remove ranges cover the entire video.");}
+  const audioFlags=[];for(const name of inputNames)audioFlags.push(await hasAudioStream(ffmpeg,name));if(audioFlags.some(Boolean)&&!audioFlags.every(Boolean))throw new Error("For multi-clip merging, every clip must either contain audio or be silent. Use clips with consistent audio streams, or select a replacement audio file.");
+  const hasAudio=audioFlags.every(Boolean),audioChoice=$("videoAudioFile").value;const args=[];
+  inputNames.forEach(n=>args.push("-i",n));
+  let replacementAudioIndex=-1;if(audioChoice!==""){const asset=luttapiVideoAssets[Number(audioChoice)],ext=(asset.path.split(".").pop()||"mp3").toLowerCase().replace(/[^a-z0-9]/g,""),name="replacement."+ext;await ffmpeg.writeFile(name,await asset.entry.async("uint8array"));replacementAudioIndex=inputNames.length;args.push("-i",name)}
+  const graph=[],baseVideoLabels=[],baseAudioLabels=[];
+  for(let i=0;i<selected.length;i++){
+   const t=timeline[i],s=Math.max(0,trimStart-t.start),e=Math.min(durations[i],trimEnd-t.start);if(e<=s)continue;
+   const label="vclip"+i;graph.push("["+i+":v]trim=start="+s.toFixed(3)+":end="+e.toFixed(3)+",setpts=PTS-STARTPTS,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p["+label+"]");baseVideoLabels.push("["+label+"]");
+   if(hasAudio){const al="aclip"+i;graph.push("["+i+":a]atrim=start="+s.toFixed(3)+":end="+e.toFixed(3)+",asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo["+al+"]");baseAudioLabels.push("["+al+"]")}
   }
-  if(frames.length<4){
-   const referenceImage=luttapiVideoAssets.find(x=>x.kind==="image"&&/\\.(?:jpe?g|png)$/i.test(x.path));
-   if(referenceImage){try{const raw=await referenceImage.entry.async("uint8array");if(raw.length<260000){let binary="";for(let k=0;k<raw.length;k+=0x8000)binary+=String.fromCharCode(...raw.subarray(k,k+0x8000));const ex=referenceImage.path.split(".").pop().toLowerCase();frames.push({mime_type:ex==="png"?"image/png":"image/jpeg",label:"Reference image: "+referenceImage.path,data:btoa(binary)})}}catch(_referenceError){}}
+  if(!baseVideoLabels.length)throw new Error("No video segments remain after trimming.");
+  if(baseVideoLabels.length>1){graph.push(baseVideoLabels.join("")+"concat=n="+baseVideoLabels.length+":v=1:a=0[vjoined]");}
+  else graph.push(baseVideoLabels[0]+"null[vjoined]");
+  let videoInput="[vjoined]";
+  const videoFilters=[];if(plan.rotate===90)videoFilters.push("transpose=1");else if(plan.rotate===270)videoFilters.push("transpose=2");else if(plan.rotate===180)videoFilters.push("hflip","vflip");
+  if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)videoFilters.push("eq=brightness="+plan.brightness+":contrast="+plan.contrast+":saturation="+(plan.grayscale?0:plan.saturation));
+  if(plan.blur>0)videoFilters.push("boxblur="+plan.blur+":1");if(plan.speed!==1)videoFilters.push("setpts=PTS/"+plan.speed);if(plan.reverse)videoFilters.push("reverse");
+  const duration=Math.min(seconds,(trimEnd-trimStart-(keep.reduce((sum,r)=>sum+(r[1]-r[0]),0)-(trimEnd-trimStart)))/plan.speed);
+  if(keep.length!==1||keep[0][0]!==trimStart||keep[0][1]!==trimEnd){
+   const labels=[];keep.forEach((r,i)=>{const s=r[0]-trimStart,e=r[1]-trimStart,v="keepv"+i;graph.push(videoInput+"trim=start="+s.toFixed(3)+":end="+e.toFixed(3)+",setpts=PTS-STARTPTS["+v+"]");labels.push("["+v+"]")});
+   graph.push(labels.join("")+"concat=n="+labels.length+":v=1:a=0[vkept]");videoInput="[vkept]";
   }
-  if(frames.length<4){
-   const referenceVideo=luttapiVideoAssets.find(x=>x.kind==="video"&&x!==videoAsset);
-   if(referenceVideo){try{const rext=(referenceVideo.path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,""),rname="reference."+rext;await ffmpeg.writeFile(rname,await referenceVideo.entry.async("uint8array"));const rx=await ffmpeg.exec(["-ss","1","-i",rname,"-frames:v","1","-vf","scale=512:-1","-q:v","8","reference-frame.jpg"]);if(rx===0){const rb=await ffmpeg.readFile("reference-frame.jpg");if(rb?.length){let binary="";for(let k=0;k<rb.length;k+=0x8000)binary+=String.fromCharCode(...rb.subarray(k,k+0x8000));frames.push({mime_type:"image/jpeg",label:"Reference video sample: "+referenceVideo.path,data:btoa(binary)})}}}catch(_referenceError){}}
-  }
-  if(!frames.length)throw new Error("Could not extract video keyframes for AI analysis. Try a supported MP4, MOV or WebM source.");
-  $("videoEditStatus").textContent="Luttapi AI is analysing "+frames.length+" sampled source frames and your ZIP inventory…";
-  plan=await requestVideoEditPlan(prompt,seconds,videoAsset,tools,frames);
-  const manualStart=$("videoTrimStart").value.trim(),manualEnd=$("videoTrimEnd").value.trim();
-  if(manualStart!==""&&Number.isFinite(Number(manualStart)))plan.trim_start=Math.max(0,Number(manualStart));
-  if(manualEnd!==""&&Number.isFinite(Number(manualEnd)))plan.trim_end=Math.max(0,Number(manualEnd));
-  if(plan.trim_end!=null&&plan.trim_end<=plan.trim_start)throw new Error("Trim end must be greater than trim start.");
-  const args=["-ss",String(plan.trim_start),"-i",inputName],audioChoice=$("videoAudioFile").value;
-  if(audioChoice!==""){const a=luttapiVideoAssets[Number(audioChoice)],ae=(a.path.split(".").pop()||"mp3").toLowerCase().replace(/[^a-z0-9]/g,""),an="replacement."+ae;await ffmpeg.writeFile(an,await a.entry.async("uint8array"));args.push("-i",an)}
-  const duration=plan.trim_end==null?seconds:Math.min(seconds,plan.trim_end-plan.trim_start);if(duration<=0)throw new Error("The selected trim range has no duration.");args.push("-t",String(duration));
-  const vf=[];
-  if(plan.rotate===90)vf.push("transpose=1");else if(plan.rotate===270)vf.push("transpose=2");else if(plan.rotate===180)vf.push("hflip","vflip");
-  if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)vf.push("eq=brightness="+plan.brightness+":contrast="+plan.contrast+":saturation="+(plan.grayscale?0:plan.saturation));
-  if(plan.blur>0)vf.push("boxblur="+plan.blur+":1");
-  if(plan.speed!==1)vf.push("setpts=PTS/"+plan.speed);
-  if(plan.reverse)vf.push("reverse");
-  if(plan.fade_in>0)vf.push("fade=t=in:st=0:d="+Math.min(plan.fade_in,duration));
-  if(plan.fade_out>0)vf.push("fade=t=out:st="+Math.max(0,duration-plan.fade_out)+":d="+Math.min(plan.fade_out,duration));
-  const resolution=$("videoResolution").value,ratio=$("videoAspectRatio").value;
-  if(resolution!=="original"){const [w,h]=resolution.split("x");vf.push("scale="+w+":"+h+":force_original_aspect_ratio=decrease","pad="+w+":"+h+":(ow-iw)/2:(oh-ih)/2")}
-  else if(ratio!=="keep"){const dims={"16:9":[1280,720],"9:16":[720,1280],"1:1":[1080,1080],"4:5":[864,1080],"4:3":[1080,810],"21:9":[1470,630]}[ratio];if(dims)vf.push("scale="+dims[0]+":"+dims[1]+":force_original_aspect_ratio=decrease","pad="+dims[0]+":"+dims[1]+":(ow-iw)/2:(oh-ih)/2")}
-  if(vf.length)args.push("-vf",vf.join(","));const fps=$("videoFrameRate").value;if(fps!=="original")args.push("-r",fps);
-  if(audioChoice!=="")args.push("-map","0:v:0","-map","1:a:0");else args.push("-map","0:v:0","-map","0:a?");
-  const af=[];if(plan.mute)af.push("volume=0");else if(plan.volume!==1)af.push("volume="+plan.volume);
-  if(plan.speed!==1){let factor=plan.speed;while(factor>2){af.push("atempo=2");factor/=2}while(factor<.5){af.push("atempo=0.5");factor/=.5}if(Math.abs(factor-1)>.001)af.push("atempo="+factor)}
-  if(plan.reverse)af.push("areverse");if(plan.fade_in>0)af.push("afade=t=in:st=0:d="+Math.min(plan.fade_in,duration));if(plan.fade_out>0)af.push("afade=t=out:st="+Math.max(0,duration-plan.fade_out)+":d="+Math.min(plan.fade_out,duration));if(af.length)args.push("-af",af.join(","));
-  args.push("-c:v","libx264","-preset","ultrafast","-crf",$("videoQuality").value==="small"?"28":$("videoQuality").value==="lossless"?"18":"23","-c:a","aac","-b:a","192k","-movflags","+faststart",outputName);
-  $("videoEditStatus").textContent="Rendering only the requested operations…";const exit=await ffmpeg.exec(args);if(exit!==0)throw new Error("FFmpeg could not process this source. Try MP4/MOV/WebM or a smaller file.");
-  const out=await ffmpeg.readFile(outputName);if(!out?.length)throw new Error("The editor returned an empty video.");
-  if(luttapiVideoOutputUrl)URL.revokeObjectURL(luttapiVideoOutputUrl);luttapiVideoOutputUrl=URL.createObjectURL(new Blob([out.buffer],{type:"video/mp4"}));
+  if(videoFilters.length){graph.push(videoInput+videoFilters.join(",")+"[vfiltered]");videoInput="[vfiltered]"}
+  const ratio=$("videoAspectRatio").value,resolution=$("videoResolution").value;if(resolution!=="original"){const [w,hh]=resolution.split("x");videoFilters.push("scale="+w+":"+hh+":force_original_aspect_ratio=decrease","pad="+w+":"+hh+":(ow-iw)/2:(oh-ih)/2")}else if(ratio!=="keep"){const dims={"16:9":[1280,720],"9:16":[720,1280],"1:1":[1080,1080],"4:5":[864,1080],"4:3":[1080,810],"21:9":[1470,630]}[ratio];if(dims)videoFilters.push("scale="+dims[0]+":"+dims[1]+":force_original_aspect_ratio=decrease","pad="+dims[0]+":"+dims[1]+":(ow-iw)/2:(oh-ih)/2")}
+  if(resolution!=="original"||ratio!=="keep"){graph.push(videoInput+videoFilters.slice(videoFilters.length-(resolution!=="original"?2:2)).join(",")+"[vsize]");videoInput="[vsize]"}
+  const overlayInputs=[];const addOverlay=async(bytes,label,start=0,end=duration,position="center")=>{const name="overlay-"+overlayInputs.length+".png";await ffmpeg.writeFile(name,bytes);const idx=inputNames.length+(replacementAudioIndex>=0?1:0)+overlayInputs.length;args.push("-loop","1","-i",name);overlayInputs.push(name);const out="voverlay"+overlayInputs.length;const xy=position==="bottom"?"(W-w)/2:H-h-24":position==="top"?"(W-w)/2:24":"(W-w)/2:(H-h)/2";graph.push(videoInput+"["+idx+":v]overlay="+xy+":enable='gte(t\\,"+start.toFixed(3)+")*lt(t\\,"+end.toFixed(3)+")'["+out+"]");videoInput="["+out+"]"};
+  const title=$("videoTitleText").value.trim();if(title){await addOverlay(await makeTextOverlay(title,"title"),"title",0,Math.min(duration,5),"top")}
+  const subVal=$("videoSubtitleFile").value;if(subVal!==""){const sub=luttapiVideoAssets[Number(subVal)],raw=await sub.entry.async("text"),cues=parseSrtCues(raw);if(!cues.length)throw new Error("The selected subtitle file contains no readable SRT/VTT cues.");for(const cue of cues){if(cue.end<=trimStart||cue.start>=trimEnd)continue;const st=Math.max(0,cue.start-trimStart),en=Math.min(duration,cue.end-trimStart);await addOverlay(await makeSubtitleOverlay(cue.text),"subtitle",st,en,"bottom")}}
+  const wmVal=$("videoWatermarkFile").value;if(wmVal!==""){const asset=luttapiVideoAssets[Number(wmVal)],blob=new Blob([await asset.entry.async("uint8array")]),bitmap=await createImageBitmap(blob),canvas=document.createElement("canvas");canvas.width=1280;canvas.height=720;const c=canvas.getContext("2d");c.clearRect(0,0,1280,720);const scale=Math.min(220/bitmap.width,120/bitmap.height,1);c.globalAlpha=.78;c.drawImage(bitmap,1280-bitmap.width*scale-28,28,bitmap.width*scale,bitmap.height*scale);bitmap.close();await addOverlay(await canvasPngBytes(canvas),"watermark",0,duration,"top")}
+  graph.push(videoInput+"null[vout]");
+  let audioInput=null;
+  if(replacementAudioIndex>=0)audioInput="["+replacementAudioIndex+":a]";
+  else if(hasAudio){if(baseAudioLabels.length>1){graph.push(baseAudioLabels.join("")+"concat=n="+baseAudioLabels.length+":v=0:a=1[ajoined]");audioInput="[ajoined]"}else audioInput=baseAudioLabels[0]}
+  if(audioInput){const af=[];if(plan.speed!==1){let f=plan.speed;while(f>2){af.push("atempo=2");f/=2}while(f<.5){af.push("atempo=0.5");f/=.5}if(Math.abs(f-1)>.001)af.push("atempo="+f)}if(plan.reverse)af.push("areverse");if(plan.mute)af.push("volume=0");else if(plan.volume!==1)af.push("volume="+plan.volume);if(plan.fade_in>0)af.push("afade=t=in:st=0:d="+Math.min(plan.fade_in,duration));if(plan.fade_out>0)af.push("afade=t=out:st="+Math.max(0,duration-plan.fade_out)+":d="+Math.min(plan.fade_out,duration));if(tools.includes("noise-audio"))af.push("afftdn");if(tools.includes("volume"))af.push("loudnorm");if(af.length){graph.push(audioInput+af.join(",")+"[aout]");audioInput="[aout]"}}
+  args.push("-filter_complex",graph.join(";"),"-map","[vout]");if(audioInput)args.push("-map",audioInput);else args.push("-an");
+  const fps=$("videoFrameRate").value;if(fps!=="original")args.push("-r",fps);
+  args.push("-t",String(Math.max(.1,duration)),"-c:v","libx264","-preset","ultrafast","-crf",$("videoQuality").value==="small"?"30":$("videoQuality").value==="lossless"?"18":"23","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart",outputName);
+  $("videoEditStatus").textContent="Rendering joined timeline and requested overlays…";const exit=await ffmpeg.exec(args);if(exit!==0)throw new Error("FFmpeg could not render this edit. Check source codecs, subtitle timing and file size.");
+  const out=await ffmpeg.readFile(outputName);if(!out?.length)throw new Error("The editor returned an empty video.");if(luttapiVideoOutputUrl)URL.revokeObjectURL(luttapiVideoOutputUrl);luttapiVideoOutputUrl=URL.createObjectURL(new Blob([out.buffer],{type:"video/mp4"}));
   $("videoEditedPreview").src=luttapiVideoOutputUrl;$("videoEditedPreview").hidden=false;$("videoEditedDownload").href=luttapiVideoOutputUrl;$("videoEditedDownload").hidden=false;
-  const applied=[];if(plan.trim_start)applied.push("trim");if(plan.speed!==1)applied.push("speed");if(plan.reverse)applied.push("reverse");if(plan.mute)applied.push("mute");if(plan.volume!==1)applied.push("volume");if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)applied.push("colour");if(plan.blur)applied.push("blur");if(plan.rotate)applied.push("rotation");if(plan.fade_in)applied.push("fade in");if(plan.fade_out)applied.push("fade out");if(resolution!=="original")applied.push("resolution");if(ratio!=="keep")applied.push("aspect ratio");if(fps!=="original")applied.push("frame rate");if(audioChoice!=="")applied.push("replacement audio");
-  $("videoEditStatus").textContent="Export complete. Applied: "+(applied.join(", ")||"duration cap / MP4 export")+". Maximum "+duration+" seconds; shorter footage is not artificially extended. Original ZIP preserved."+(plan.unsupported.length?" Not rendered: "+plan.unsupported.join("; ")+".":"");
+  const extras=[];if(tools.includes("extract-audio")){const audioName="luttapi-extracted-audio.mp3";const ex=await ffmpeg.exec(["-i",outputName,"-vn","-codec:a","libmp3lame","-q:a","2",audioName]);if(ex===0){const b=await ffmpeg.readFile(audioName),url=URL.createObjectURL(new Blob([b.buffer],{type:"audio/mpeg"}));extras.push('<a download="luttapi-extracted-audio.mp3" href="'+url+'">Download extracted MP3 audio</a>')}}
+  if(tools.includes("thumbnail")){const tn="luttapi-thumbnail.jpg";if(await ffmpeg.exec(["-ss","1","-i",outputName,"-frames:v","1","-q:v","2",tn])===0){const b=await ffmpeg.readFile(tn),url=URL.createObjectURL(new Blob([b.buffer],{type:"image/jpeg"}));$("videoThumbnailPreview").src=url;$("videoThumbnailPreview").hidden=false;extras.push('<a download="luttapi-thumbnail.jpg" href="'+url+'">Download thumbnail</a>')}}
+  $("videoExtraOutputs").innerHTML=extras.join(" · ");$("videoExtraOutputs").hidden=!extras.length;
+  $("videoEditStatus").textContent="Export complete. Joined "+selected.length+" clip(s); removed "+(cuts||"no") +" ranges; rendered "+(title?"title, ":"")+(subVal!==""?"subtitles, ":"")+(wmVal!==""?"watermark, ":"")+"plus selected image/audio filters. Maximum duration "+Math.round(duration*100)/100+"s. Original ZIP preserved.";
  }catch(error){$("videoEditStatus").textContent="Video edit failed: "+(error?.message||"Unknown FFmpeg error.")}finally{$("videoEditRun").disabled=false}
 }
 $("videoEditRun").addEventListener("click",editUploadedVideo);

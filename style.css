@@ -357,3 +357,9 @@
 @keyframes luttapiHeaderLogo{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.09) rotate(4deg)}}
 @media(prefers-reduced-motion:reduce){.live-voice-header,.live-voice-header::before,.live-voice-header img{animation:none!important}}
 @media(max-width:430px){.live-voice-header{width:30px!important;height:30px!important;min-width:30px!important;flex-basis:30px!important;margin-right:4px!important}.live-voice-header img{width:21px;height:21px}}
+
+/* Compact Luttapi brand mark: match toolbar icon scale and visually remove black image matte. */
+.brand .logo{width:32px!important;height:32px!important;flex:0 0 32px!important;border-radius:11px!important}
+.welcome-mark{width:32px!important;height:32px!important;margin:0 auto 16px!important;border-radius:11px!important;box-shadow:none!important}
+.auth-logo{width:32px!important;height:32px!important;flex:0 0 32px!important;border-radius:10px!important}
+.brand .logo img,.welcome-mark img,.auth-logo img,.live-voice-header img{object-fit:contain!important;background:transparent!important;mix-blend-mode:screen!important}

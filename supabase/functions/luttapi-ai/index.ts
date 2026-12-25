@@ -257,7 +257,7 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "provider-test") {
     const tests = [];
-    for (const name of ["groq", "gemini"] as const) tests.push(await testProvider(name));
+    for (const name of ["groq", "gemini", "openai"] as const) tests.push(await testProvider(name));
     return response({ ok: tests.some((test) => test.ok), tests }, 200, origin);
   }
 

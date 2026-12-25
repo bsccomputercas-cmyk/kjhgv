@@ -258,9 +258,19 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (body.action === "chat") {
-      if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 40) return response({ error: "Provide 1–40 chat messages." }, 400, origin);
-      const messages: { role: string; content: string }[] = [];
+      if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 100) return response({ error: "Provide 1–100 chat messages." }, 400, origin);
+      // Validate the full request, then retain the latest 39 conversational turns plus
+      // one system instruction. Long chats must not fail merely because their history grew.
       for (const raw of body.messages) {
+        const m = raw as Record<string, unknown>;
+        if (!m || !["user", "assistant", "system"].includes(String(m.role)) || typeof m.content !== "string") return response({ error: "Invalid message format." }, 400, origin);
+      }
+      const incoming = body.messages as Record<string, unknown>[];
+      const systemMessages = incoming.filter((m) => m.role === "system").slice(0, 1);
+      const conversationMessages = incoming.filter((m) => m.role !== "system").slice(-39);
+      const selectedMessages = [...systemMessages, ...conversationMessages];
+      const messages: { role: string; content: string }[] = [];
+      for (const raw of selectedMessages) {
         const m = raw as Record<string, unknown>;
         if (!m || !["user", "assistant", "system"].includes(String(m.role)) || typeof m.content !== "string") return response({ error: "Invalid message format." }, 400, origin);
         messages.push({ role: String(m.role), content: m.content.slice(0, 60_000) });

@@ -1,4 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+const supabaseAdmin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
 const allowedOrigins = new Set([
   "https://bsccomputercas-cmyk.github.io",
@@ -80,38 +83,37 @@ async function downloadGeminiVideo(uri: string, key: string) {
 
 // Best-effort per-runtime guest abuse protection. This is not a global billing quota;
 // production-wide enforcement should use a shared store (e.g. Supabase/Redis).
-const requestWindows = new Map<string, number[]>();
 const ratePolicies: Record<string, { limit: number; windowMs: number }> = {
-  "media-search": { limit: 60, windowMs: 60_000 },
-  "music-recognize": { limit: 10, windowMs: 60_000 },
-  // Generous per-IP safeguards for a public guest app. These are abuse controls,
-  // not credit counters; actual provider billing and quotas remain provider-managed.
-  chat: { limit: 600, windowMs: 60_000 },
-  "image-plan": { limit: 120, windowMs: 60_000 },
-  "video-plan": { limit: 20, windowMs: 60_000 },
-  image: { limit: 1, windowMs: 45_000 },
-  "image-flux": { limit: 5, windowMs: 60_000 },
-  video: { limit: 4, windowMs: 60 * 60_000 },
-  "video-status": { limit: 120, windowMs: 60_000 },
-  "provider-test": { limit: 3, windowMs: 5 * 60_000 },
-  "publish-site": { limit: 5, windowMs: 24 * 60 * 60_000 }
+  "media-search": { limit: 30, windowMs: 60_000 },
+  "music-recognize": { limit: 5, windowMs: 60_000 },
+  chat: { limit: 30, windowMs: 60_000 },
+  "image-plan": { limit: 10, windowMs: 60_000 },
+  "video-plan": { limit: 5, windowMs: 60_000 },
+  image: { limit: 1, windowMs: 60_000 },
+  "image-flux": { limit: 1, windowMs: 60_000 },
+  video: { limit: 1, windowMs: 60 * 60_000 },
+  "video-status": { limit: 30, windowMs: 60_000 },
+  "provider-test": { limit: 1, windowMs: 5 * 60_000 }
 };
-function guestRateLimit(req: Request, action: string) {
+
+async function globalRateLimit(req: Request, action: string) {
   const policy = ratePolicies[action];
   if (!policy) return null;
-  const forwarded = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "unknown";
-  const ip = forwarded.split(",")[0].trim().slice(0, 80) || "unknown";
-  const key = action + ":" + ip;
-  const now = Date.now();
-  const active = (requestWindows.get(key) || []).filter((time) => now - time < policy.windowMs);
-  if (active.length >= policy.limit) {
-    requestWindows.set(key, active);
-    return response({ error: "Guest usage is temporarily rate-limited to protect the shared AI service. Please wait and try again.", code: "GUEST_RATE_LIMITED", retry_after_seconds: Math.max(1, Math.ceil((policy.windowMs - (now - active[0])) / 1000)) }, 429, req.headers.get("origin") || "");
+  const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for") || "unknown").split(",")[0].trim().slice(0, 100) || "unknown";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(action + ":" + ip));
+  const key = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const { data, error } = await supabaseAdmin.rpc("consume_ai_rate_limit", {
+    p_key: key,
+    p_limit: policy.limit,
+    p_window_seconds: Math.ceil(policy.windowMs / 1000)
+  });
+  if (error) {
+    console.error("Global rate-limit check failed:", error.message);
+    return response({ error: "The shared abuse-protection service is temporarily unavailable. Please retry shortly.", code: "RATE_LIMIT_SERVICE_UNAVAILABLE" }, 503, req.headers.get("origin") || "");
   }
-  active.push(now);
-  requestWindows.set(key, active);
-  if (requestWindows.size > 5000) {
-    for (const [storedKey, times] of requestWindows) if (!times.length || now - times[times.length - 1] > 60 * 60_000) requestWindows.delete(storedKey);
+  const result = Array.isArray(data) ? data[0] : data;
+  if (!result?.allowed) {
+    return response({ error: "This action has reached its shared usage limit. Please wait and try again.", code: "GUEST_RATE_LIMITED", retry_after_seconds: Number(result?.retry_after_seconds || 60) }, 429, req.headers.get("origin") || "");
   }
   return null;
 }
@@ -233,7 +235,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET") {
     if (new URL(req.url).searchParams.get("action") === "health") {
       const providers = configured();
-      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
+      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: false } }, 200, origin);
     }
     return response({ error: "Use ?action=health for status, or POST for AI requests." }, 405, origin);
   }
@@ -248,7 +250,11 @@ Deno.serve(async (req: Request) => {
     return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
   }
 
-  const limited = guestRateLimit(req, body.action === "image" && body.provider === "flux" ? "image-flux" : String(body.action || ""));
+  if (body.action === "publish-site") {
+    return response({ error: "Public website publishing is temporarily disabled while account ownership and administrator-only publishing are secured.", code: "PUBLISHING_TEMPORARILY_DISABLED" }, 403, origin);
+  }
+
+  const limited = await globalRateLimit(req, body.action === "image" && body.provider === "flux" ? "image-flux" : String(body.action || ""));
   if (limited) return limited;
 
   if (body.action === "publish-site") {

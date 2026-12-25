@@ -12,7 +12,7 @@ const checks = [
   ["Health reports chat available when any supported provider is configured", edge.includes("features: { chat: providers.openai || providers.gemini || providers.groq")],
   ["ChatGPT uses the OpenAI Responses API", edge.includes("https://api.openai.com/v1/responses") && edge.includes('model: "gpt-6.3-astra"')],
   ["Strict provider routing explicitly supports ChatGPT", edge.includes('["openai", "gemini", "groq"].includes(normalizedProvider)')],
-  ["Image generation uses the no-key AI Horde community renderer", edge.includes("aihorde.net/api/v2/generate/async") && edge.includes("0000000000") && edge.includes("AI Horde") && app.includes("provider:imageProvider")],
+  ["Image generation supports the no-key renderer and optional Flux model", edge.includes("classicFreeImage(prompt") && edge.includes("FREE_IMAGE_PROVIDER_UNAVAILABLE") && edge.includes("fluxFreeImage(prompt") && edge.includes("POLLINATIONS_API_KEY") && app.includes("provider:imageProvider")],
   ["Free image endpoint rate limited to one request per 45 seconds per IP", edge.includes("image: { limit: 1, windowMs: 45_000 }") && edge.includes("one image per 45 seconds per IP")],
   ["Hosted video generation explicitly unavailable on free tier", edge.includes("VIDEO_GENERATION_NOT_AVAILABLE_ON_FREE_TIER") && html.includes("Not available on free tier")],
   ["Free Gemini audio analysis replaces paid music fingerprint provider", edge.includes("GEMINI_API_KEY") && edge.includes("gemini-2.5-flash") && edge.includes("audio analysis") && !edge.includes("https://api.audd.io/")],

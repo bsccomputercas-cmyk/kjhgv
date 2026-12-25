@@ -468,7 +468,7 @@ async function editUploadedVideo(){
   const speedOverride=readOverride("videoSpeedOverride",0.25,4),brightnessOverride=readOverride("videoBrightnessOverride",-1,1),contrastOverride=readOverride("videoContrastOverride",0,3),saturationOverride=readOverride("videoSaturationOverride",0,3),volumeOverride=readOverride("videoVolumeOverride",0,4),blurOverride=readOverride("videoBlurOverride",0,20),fadeOverride=readOverride("videoFadeSeconds",0,15);
   if(speedOverride!==null){plan.speed=speedOverride;if(!tools.includes("speed"))tools.push("speed")}
   if(brightnessOverride!==null)plan.brightness=brightnessOverride;if(contrastOverride!==null)plan.contrast=contrastOverride;if(saturationOverride!==null)plan.saturation=saturationOverride;
-  if(volumeOverride!==null){plan.volume=volumeOverride;if(!tools.includes("volume"))tools.push("volume")}
+  if(volumeOverride!==null)plan.volume=volumeOverride;
   if(blurOverride!==null)plan.blur=blurOverride;
   const rotateOverride=$("videoRotateOverride").value;if(rotateOverride!=="auto")plan.rotate=Number(rotateOverride);
   if(fadeOverride!==null){if(tools.includes("fade-video")){plan.fade_in=fadeOverride;plan.fade_out=fadeOverride}if(tools.includes("fade-audio")){plan.fade_audio_in=fadeOverride;plan.fade_audio_out=fadeOverride}}

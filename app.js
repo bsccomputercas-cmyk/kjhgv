@@ -327,7 +327,7 @@ async function inspectVideoZip(file){
  }catch(error){status.textContent="Could not inspect ZIP: "+(error?.message||"Invalid or unsupported archive.")}}
 $("videoZipInput").addEventListener("change",e=>inspectVideoZip(e.target.files?.[0]));
 document.querySelectorAll(".video-tool-options input").forEach(input=>input.addEventListener("change",()=>{const chosen=[...document.querySelectorAll(".video-tool-options input:checked")].map(x=>x.value);$("videoEditPrompt").dataset.selectedTools=chosen.join(",")}));
-const connectionTestButton=document.createElement("button");
+$("videoGenerateButton").addEventListener("click",()=>{const p=$("videoGeneratePrompt").value.trim();if(!p){$("videoZipStatus").textContent="Describe the video you want to generate first.";return}$("toolPrompt").value=p;runTool()});\nconst connectionTestButton=document.createElement("button");
 connectionTestButton.type="button";connectionTestButton.className="provider-option";connectionTestButton.setAttribute("role","menuitem");
 connectionTestButton.innerHTML='<span class="provider-symbol">✓</span><span><b>Test AI connections</b><small>Check ChatGPT, Claude and Gemini</small></span>';
 connectionTestButton.addEventListener("click",testAIConnections);

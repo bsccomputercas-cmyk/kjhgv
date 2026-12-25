@@ -203,3 +203,25 @@
 .logo img,.welcome-mark img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}.logo,.welcome-mark{overflow:hidden;padding:0;background:transparent}.auth-logo{display:block;width:52px;height:52px;overflow:hidden;border-radius:17px;flex:none}.auth-logo img{display:block;width:100%;height:100%;object-fit:cover}
 
 .video-editor-panel{display:grid;gap:15px;margin:16px 0;padding:16px;border:1px solid #39334f;border-radius:14px;background:#0d1220}.video-editor-panel[hidden]{display:none!important}.video-editor-intro p,.video-editor-note,.video-editor-field small{font-size:11px;color:#929bb0;line-height:1.5}.video-editor-intro p{margin:4px 0}.upload-drop{display:grid;justify-items:center;gap:5px;padding:20px;border:1px dashed #7864ae;border-radius:12px;background:#17152a;cursor:pointer;text-align:center}.upload-drop>span{font-size:25px;color:#c1adff}.upload-drop b{font-size:13px}.upload-drop small{font-size:10px;color:#929bb0}.video-zip-status{font-size:11px;color:#c3b3f5}.video-asset-report{max-height:190px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid #30364a;border-radius:9px;background:#080c15;color:#aebbd0;font:10px/1.55 ui-monospace,monospace}.video-editor-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.video-editor-field{display:grid;gap:5px}.video-editor-field label,.video-editor-panel>label{font-size:11px;font-weight:650}.video-editor-field input,.video-editor-field select,.video-editor-panel>textarea{width:100%;min-width:0;padding:10px;border:1px solid #343a50;border-radius:8px;background:#090d17;color:#f1f3fa;font:inherit;font-size:12px}.video-editor-panel h3{margin:5px 0 0;font-size:14px}.video-tool-categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.video-tool-category{padding:12px;border:1px solid #2b3042;border-radius:10px;background:#141a29}.video-tool-category>b{display:block;margin-bottom:9px;font-size:11px;color:#c8b8ff}.video-tool-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.video-tool-options label{display:flex;align-items:flex-start;gap:6px;font-size:10px;color:#c1c8d7;line-height:1.35}.video-tool-options input{margin:1px 0 0;accent-color:#a78bfa}.video-editor-note{margin:0;padding:10px;border-left:2px solid #8b75d2;background:#17152a}.video-editor-panel>textarea{resize:vertical}@media(max-width:650px){.video-editor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.video-tool-categories{grid-template-columns:1fr}.video-tool-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Luttapi song choreography and animated dance studio */
+.dance-card{display:grid;gap:12px;margin-top:16px;padding:14px;border:1px solid #39436b;border-radius:16px;background:linear-gradient(145deg,#101a35,#17142b);color:#eef2ff;max-width:100%}
+.dance-card-heading{display:grid;gap:4px}.dance-card-heading strong{font-size:15px}.dance-card-heading span,.dance-status{font-size:11px;color:#aab8df;line-height:1.5}
+.dance-canvas{display:block;width:100%;height:auto;aspect-ratio:720/430;border-radius:12px;border:1px solid #34466d;background:#0b1532}
+.dance-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.dance-download{border:0;border-radius:10px;padding:10px 14px;background:linear-gradient(110deg,#35d8ff,#a68bff);color:#071126;font-weight:800;cursor:pointer}
+.dance-download:disabled{opacity:.55;cursor:wait}
+.dance-audio-label{display:inline-flex;align-items:center;gap:7px;padding:9px 11px;border:1px solid #435176;border-radius:9px;color:#dce5ff;font-size:12px;cursor:pointer}
+.dance-audio-input{max-width:155px;font-size:10px;color:#c7d2f4}
+.dance-status{flex-basis:100%}
+.dance-step-list{margin:0;padding-left:22px;display:grid;gap:8px}
+.dance-step-list li{padding-left:3px;color:#cfd9f8;font-size:12px;line-height:1.45}
+.dance-step-list li b{color:#fff}.dance-step-list li p{margin:3px 0 0;color:#9eadd2}
+.dance-references{display:grid;gap:7px;padding-top:10px;border-top:1px solid #343d5d}
+.dance-references>b{font-size:12px;color:#fff}
+.dance-references a{color:#9ddfff;font-size:12px;line-height:1.45;text-decoration:underline;overflow-wrap:anywhere}
+.dance-references p,.dance-reference-note{margin:0;color:#aab6d6;font-size:11px;line-height:1.5}
+.live-dance-stage{width:100%;max-width:700px;margin:8px auto 14px;text-align:left}
+.live-dance-stage[hidden]{display:none!important}
+.live-voice-panel .dance-card{margin-top:8px}
+@media(max-width:600px){.dance-card{padding:10px}.dance-controls{align-items:stretch}.dance-download{width:100%}.dance-audio-label{width:100%;justify-content:space-between}.dance-audio-input{max-width:60%}}

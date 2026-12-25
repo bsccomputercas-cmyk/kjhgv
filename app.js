@@ -341,11 +341,11 @@ async function loadLuttapiFFmpeg(){
  await ffmpeg.load({coreURL:await toBlobURL(base+"/ffmpeg-core.js","text/javascript"),wasmURL:await toBlobURL(base+"/ffmpeg-core.wasm","application/wasm")});
  ffmpeg.__fetchFile=fetchFile;luttapiFfmpeg=ffmpeg;return ffmpeg;
 }
-async function requestVideoEditPlan(prompt,seconds,videoAsset,tools){
+async function requestVideoEditPlan(prompt,seconds,videoAsset,tools,frames){
  const inventory=luttapiVideoAssets.map(x=>({file:x.path,type:x.kind}));
  const system="You are a conservative video-edit decision compiler. Return ONLY valid JSON. Do only edits explicitly requested. Schema: {\"trim_start\":number,\"trim_end\":number|null,\"speed\":number,\"reverse\":boolean,\"mute\":boolean,\"volume\":number,\"brightness\":number,\"contrast\":number,\"saturation\":number,\"grayscale\":boolean,\"blur\":number,\"rotate\":0|90|180|270,\"fade_in\":number,\"fade_out\":number,\"unsupported\":string[]}. Defaults: 0,null,1,false,false,1,0,1,1,false,0,0,0,0. Ranges: speed .25-4; volume 0-3; brightness -1..1; contrast .5..2; saturation 0..3; blur 0..20; fade durations 0..10. Put unsupported requests in unsupported; never approximate them. No unrequested transitions, titles, subtitles, music or polish. Output duration is a maximum cap, not permission to fabricate footage. Preserve all source files.";
  const user="Instructions: "+(prompt||"Only selected tools.")+"\nSelected tools: "+tools.join(", ")+"\nOutput duration: "+seconds+" seconds\nMain source: "+videoAsset.path+"\nZIP inventory: "+JSON.stringify(inventory);
- const d=await callFunction({action:"chat",provider:"gemini",strict_provider:false,messages:[{role:"system",content:system},{role:"user",content:user}]});
+ const d=await callFunction({action:"video-plan",prompt:user+"\n"+system,inventory,frames});
  const raw=String(d.text||"").trim().replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,""),p=JSON.parse(raw),n=(v,lo,hi,def)=>Number.isFinite(Number(v))?Math.max(lo,Math.min(hi,Number(v))):def;
  return {trim_start:n(p.trim_start,0,3600,0),trim_end:p.trim_end==null?null:n(p.trim_end,0,7200,null),speed:n(p.speed,.25,4,1),reverse:p.reverse===true,mute:p.mute===true,volume:n(p.volume,0,3,1),brightness:n(p.brightness,-1,1,0),contrast:n(p.contrast,.5,2,1),saturation:n(p.saturation,0,3,1),grayscale:p.grayscale===true,blur:n(p.blur,0,20,0),rotate:[0,90,180,270].includes(Number(p.rotate))?Number(p.rotate):0,fade_in:n(p.fade_in,0,10,0),fade_out:n(p.fade_out,0,10,0),unsupported:Array.isArray(p.unsupported)?p.unsupported.map(x=>String(x).slice(0,180)).slice(0,12):[]};
 }
@@ -357,11 +357,22 @@ async function editUploadedVideo(){
  const prompt=$("videoEditPrompt").value.trim(),tools=[...document.querySelectorAll(".video-tool-options input:checked")].map(x=>x.value);
  let ffmpeg,plan; $("videoEditRun").disabled=true;const outputName="luttapi-edited-video.mp4";
  try{
-  $("videoEditStatus").textContent="Luttapi AI is translating your instructions into an edit plan…";
-  plan=await requestVideoEditPlan(prompt,seconds,videoAsset,tools);
+  $("videoEditStatus").textContent="Loading FFmpeg and extracting source-video keyframes for visual AI analysis…";
   ffmpeg=await loadLuttapiFFmpeg();
   const ext=(videoAsset.path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,""),inputName="source."+ext;
   await ffmpeg.writeFile(inputName,await videoAsset.entry.async("uint8array"));
+  const frames=[];
+  for(let j=0;j<3;j++){
+   const at=j===0?0:Math.max(0,seconds*(j===1?.33:.66));
+   try{
+    const frameName="luttapi-analysis-"+j+".jpg";
+    const frameExit=await ffmpeg.exec(["-ss",String(at),"-i",inputName,"-frames:v","1","-vf","scale=512:-1","-q:v","8",frameName]);
+    if(frameExit===0){const bytes=await ffmpeg.readFile(frameName);if(bytes?.length){let binary="";for(let k=0;k<bytes.length;k+=0x8000)binary+=String.fromCharCode(...bytes.subarray(k,k+0x8000));frames.push({mime_type:"image/jpeg",data:btoa(binary)})}}
+   }catch(_frameError){}
+  }
+  if(!frames.length)throw new Error("Could not extract video keyframes for AI analysis. Try a supported MP4, MOV or WebM source.");
+  $("videoEditStatus").textContent="Luttapi AI is analysing "+frames.length+" sampled source frames and your ZIP inventory…";
+  plan=await requestVideoEditPlan(prompt,seconds,videoAsset,tools,frames);
   const args=["-ss",String(plan.trim_start),"-i",inputName],audioChoice=$("videoAudioFile").value;
   if(audioChoice!==""){const a=luttapiVideoAssets[Number(audioChoice)],ae=(a.path.split(".").pop()||"mp3").toLowerCase().replace(/[^a-z0-9]/g,""),an="replacement."+ae;await ffmpeg.writeFile(an,await a.entry.async("uint8array"));args.push("-i",an)}
   const duration=plan.trim_end==null?seconds:Math.max(.1,Math.min(seconds,plan.trim_end-plan.trim_start));args.push("-t",String(duration));

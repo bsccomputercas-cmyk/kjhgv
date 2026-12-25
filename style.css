@@ -409,7 +409,7 @@
 .image-tool-note{grid-column:1/-1;margin:2px 0 0;color:var(--muted,#9aa3b2);font-size:12px;line-height:1.5}.poster-text-fields{grid-column:1/-1;display:grid;gap:8px;padding:12px;border:1px solid var(--border,#34394a);border-radius:12px;background:rgba(255,255,255,.025)}.poster-text-fields[hidden]{display:none}.poster-text-fields input{width:100%;min-width:0;padding:11px 12px;border:1px solid var(--border,#34394a);border-radius:9px;background:var(--surface,#111522);color:inherit}.image-provider-row{align-items:center}
 
 .chat-area{position:relative}
-.scroll-to-latest{position:absolute;z-index:4;right:max(24px,calc((100% - 790px)/2));bottom:12px;width:30px;height:30px;display:grid;place-items:center;border:1px solid #48405f;border-radius:50%;background:rgba(25,22,39,.94);color:#e9ddff;box-shadow:0 4px 16px #0007;cursor:pointer;opacity:.94;transition:opacity .16s ease,transform .16s ease}
+.scroll-to-latest{position:sticky;z-index:4;margin:0 10px 12px auto;right:0;bottom:12px;width:30px;height:30px;display:grid;place-items:center;border:1px solid #48405f;border-radius:50%;background:rgba(25,22,39,.94);color:#e9ddff;box-shadow:0 4px 16px #0007;cursor:pointer;opacity:.94;transition:opacity .16s ease,transform .16s ease}
 .scroll-to-latest span{font-size:18px;line-height:1;transform:translateY(-1px)}
 .scroll-to-latest:hover{opacity:1;transform:translateY(-2px);background:#30264a}
 .scroll-to-latest:focus-visible{outline:2px solid #b7a0ff;outline-offset:3px}

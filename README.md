@@ -53,3 +53,22 @@ The Image Studio supports square, landscape (16:9), and portrait (9:16) output, 
 ## ChatGPT and document analysis
 
 The AI provider menu exposes ChatGPT through the OpenAI API connection using the server-side `OPENAI_API_KEY` secret and GPT-6.2 Sol. A ChatGPT consumer subscription does not substitute for API access. Use the paperclip in the chat composer to attach PDF, DOCX, XLSX, XLS, CSV, TSV, TXT, Markdown, JSON, HTML, XML, common source-code and text files. Files are parsed locally in the browser and extracted text is sent with the prompt (up to 10 MB per file and 60,000 characters total per message). Scanned/image-only PDFs and image attachments are not OCR-processed; the file must contain selectable text.
+
+
+## Accounts and cloud sync
+
+- Email/password sign-up, sign-in, password reset, and sign-out use Supabase Auth.
+- Users can continue as a guest; guest chat history and reminders remain in that browser.
+- Signed-in users sync chat history and reminders to Supabase tables protected by row-level security, with each user restricted to their own rows.
+- Google sign-in is present in the UI, but requires a Google OAuth client ID/secret configured in Supabase Auth and the GitHub Pages redirect URL allow-listed. Those credentials are not stored in this repository.
+
+## Reminders, settings, and generated websites
+
+- Reminders sync for signed-in accounts and remain local for guests. Browser notifications and spoken alerts are checked while the Luttapi page is open. They are not guaranteed when the browser/device is fully closed; reliable background delivery needs push infrastructure or a native app.
+- Settings include a preferred response language and live provider-key presence checks. A configured key is not proof that the provider model, billing, or quota is working; use the connection test for that.
+- Website Builder can preview a generated standalone HTML file and export it. Multi-file sites are also packaged as a ZIP when the model returns FILE blocks.
+
+## Mobile and device-control boundaries
+
+- The current mobile application is an installable PWA, not a separately signed native Android APK.
+- App Control, background wake-word listening, Android device control, and external app automation are not connected. They require native app code or explicitly authorized integrations and must not be presented as active features.

@@ -381,9 +381,13 @@ async function editUploadedVideo(){
   if(!frames.length)throw new Error("Could not extract video keyframes for AI analysis. Try a supported MP4, MOV or WebM source.");
   $("videoEditStatus").textContent="Luttapi AI is analysing "+frames.length+" sampled source frames and your ZIP inventory…";
   plan=await requestVideoEditPlan(prompt,seconds,videoAsset,tools,frames);
+  const manualStart=$("videoTrimStart").value.trim(),manualEnd=$("videoTrimEnd").value.trim();
+  if(manualStart!==""&&Number.isFinite(Number(manualStart)))plan.trim_start=Math.max(0,Number(manualStart));
+  if(manualEnd!==""&&Number.isFinite(Number(manualEnd)))plan.trim_end=Math.max(0,Number(manualEnd));
+  if(plan.trim_end!=null&&plan.trim_end<=plan.trim_start)throw new Error("Trim end must be greater than trim start.");
   const args=["-ss",String(plan.trim_start),"-i",inputName],audioChoice=$("videoAudioFile").value;
   if(audioChoice!==""){const a=luttapiVideoAssets[Number(audioChoice)],ae=(a.path.split(".").pop()||"mp3").toLowerCase().replace(/[^a-z0-9]/g,""),an="replacement."+ae;await ffmpeg.writeFile(an,await a.entry.async("uint8array"));args.push("-i",an)}
-  const duration=plan.trim_end==null?seconds:Math.max(.1,Math.min(seconds,plan.trim_end-plan.trim_start));args.push("-t",String(duration));
+  const duration=plan.trim_end==null?seconds:Math.min(seconds,plan.trim_end-plan.trim_start);if(duration<=0)throw new Error("The selected trim range has no duration.");args.push("-t",String(duration));
   const vf=[];
   if(plan.rotate===90)vf.push("transpose=1");else if(plan.rotate===270)vf.push("transpose=2");else if(plan.rotate===180)vf.push("hflip","vflip");
   if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)vf.push("eq=brightness="+plan.brightness+":contrast="+plan.contrast+":saturation="+(plan.grayscale?0:plan.saturation));

@@ -1,10 +1,10 @@
 # Luttapi Auto
 
-Luttapi Auto is a public, installable progressive web app with a browser-only guest experience. No user account or email verification is required.
+Luttapi Auto is a public, installable progressive web app with Supabase email/password accounts and an optional browser-only guest mode.
 
 ## Features
 
-- Automatic routing across configured OpenAI, Anthropic Claude, and Google Gemini text models, with provider fallback.
+- Automatic routing across configured OpenAI, Anthropic Claude, Google Gemini, and Groq text models, with provider fallback.
 - On-demand provider diagnostics: a small test request checks each configured provider and reports its actual API error without exposing credentials.
 - Image workflow: generate a structured scene blueprint first, then render an original image. If the selected image provider fails, the browser retries with the other configured provider.
 - Video generation through Gemini Omni using asynchronous job polling, server-side video-file download, and MP4 playback.
@@ -21,6 +21,7 @@ Set provider API keys as Supabase Edge Function secrets. Never put these keys in
 - `OPENAI_API_KEY`
 - `ANTHROPIC_API_KEY`
 - `GEMINI_API_KEY`
+- `GROQ_API_KEY` (optional fast fallback)
 
 Optional model overrides:
 

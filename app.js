@@ -350,7 +350,7 @@ async function handleFiles(fileList){
    if(file.type.startsWith("image/")){
     if(file.size>8*1024*1024)throw new Error("Image is larger than 8 MB.");
     if(!["image/jpeg","image/png","image/webp","image/gif"].includes(file.type))throw new Error("Use JPG, PNG, WEBP or GIF images.");
-    const data=await fileAsBase64(file);pendingFiles.push({name:file.name,text:"[Image attached: "+file.name+"]",attachment:{kind:"image",mime_type:file.type==="image/gif"?"image/png":file.type,data}});added.push(file.name+" (image)");
+    let data,mime=file.type;if(file.type==="image/gif"){const bitmap=await createImageBitmap(file),canvas=document.createElement("canvas");canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext("2d").drawImage(bitmap,0,0);bitmap.close();data=canvas.toDataURL("image/png").split(",")[1];mime="image/png"}else data=await fileAsBase64(file);pendingFiles.push({name:file.name,text:"[Image attached: "+file.name+"]",attachment:{kind:"image",mime_type:mime,data}});added.push(file.name+" (image)");
    }else if(file.type.startsWith("video/")||/\.(mp4|mov|webm|m4v)$/i.test(file.name)){
     if(!["video/mp4","video/webm","video/quicktime",""].includes(file.type))throw new Error("Use MP4, MOV or WEBM video.");
     const attachment=await sampleVideoFrames(file);pendingFiles.push({name:file.name,text:"[Video attached: "+file.name+", "+attachment.duration_seconds+" seconds. The AI will inspect sampled frames.] ",attachment});added.push(file.name+" (video)");

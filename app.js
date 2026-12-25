@@ -482,7 +482,7 @@ async function testAIConnections(){
  toggleProviderMenu(false);
  if(!current)newChat();
  setBusy(true);
- addBubble("assistant","Luttapi Auto is checking the ChatGPT, Claude and Gemini connections…");
+ addBubble("assistant","Luttapi Auto is checking the Groq and Gemini free-tier connections…");
  try{
   const result=await callFunction({action:"provider-test"});
   const labels={openai:"ChatGPT",anthropic:"Claude",gemini:"Gemini",groq:"Groq"};

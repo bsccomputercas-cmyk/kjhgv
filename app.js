@@ -46,17 +46,11 @@ function chooseProvider(text){const p=text.toLowerCase();if(/(code|debug|program
 async function askProvider(which,history,strict=true){const d=await callFunction({action:"chat",provider:which,model:providerInfo[which].model,strict_provider:strict,messages:[{role:"system",content:LUTTAPI_SYSTEM+(preferredLanguage!=="auto"?"\nAlways respond in "+preferredLanguage+".":"")},...history]});if(typeof d.text!=="string"||!d.text.trim())throw new Error((providerInfo[which]?.label||which)+" returned an empty answer.");return d.text.trim()}
 async function askOne(which,history){return askProvider(which,history,true)}
 async function askAuto(history,userText){
- const health=await getProviderHealth();
- const available=(health.available||[]).filter(p=>providerInfo[p]);
- if(!available.length)throw new Error("No AI provider API key is configured on the server. Add at least one provider key in Supabase Edge Function secrets.");
- const preferred=chooseProvider(userText);
- const order=[...(available.includes(preferred)?[preferred]:[]),...available.filter(p=>p!==preferred)];
- const failures=[];
- for(const which of order){
-  try{return {provider:which,text:await askProvider(which,history),fallbacks:failures}}
-  catch(error){failures.push(providerInfo[which].label+": "+error.message)}
- }
- throw new Error("All configured AI providers failed. "+failures.join(" | "));
+ // Always delegate Auto routing to the server. The server checks configured keys,
+ // tries Groq first when available, and falls back only when a provider fails.
+ const d=await callFunction({action:"chat",provider:"auto",strict_provider:false,messages:[{role:"system",content:LUTTAPI_SYSTEM+(preferredLanguage!=="auto"?"\nAlways respond in "+preferredLanguage+".":"")},...history]});
+ if(typeof d.text!=="string"||!d.text.trim())throw new Error("Luttapi Auto received an empty response from the AI provider.");
+ return {provider:d.provider||"auto",text:d.text.trim(),fallbacks:[]};
 }
 async function askCompare(history){const health=await getProviderHealth();const jobs=(health.available||[]).filter(p=>providerInfo[p]);if(!jobs.length)throw new Error("No AI provider API keys are configured on the server.");const results=await Promise.all(jobs.map(async which=>({which,result:await askProvider(which,history,true).then(text=>({text})).catch(error=>({error:error.message}))})));return results.map(x=>"【"+providerInfo[x.which].label+"】\n"+(x.result.text||"Unavailable: "+x.result.error)).join("\n\n────────────────\n\n")+(jobs.length<4?"\n\nOnly configured providers were queried.":"")}
 

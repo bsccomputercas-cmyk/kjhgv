@@ -15,6 +15,7 @@ const checks = [
   ["UI exposes only free-tier chat providers", !html.includes('data-provider="openai"') && !html.includes('data-provider="anthropic"') && html.includes("Compare free AIs")],
   ["Settings disclose provider quotas and unavailable free services", html.includes("Free hosted services and limits") && html.includes("quotas are shared")],
   ["Guest mode passes chat send-session guard", app.includes('if(isGuest)return {id:"local-guest",is_anonymous:true}')],
+  ["Switching to any other tool hides the downloader panel", app.includes('function openTool(which){const downloaderPanel=$("mediaDownloaderPanel");if(downloaderPanel)downloaderPanel.hidden=true;')],
   ["Downloader validates HTTP(S) and enforces a 250 MB streaming cap", downloader.includes('["http:","https:"]') && downloader.includes("received>MAX_BYTES")],
   ["Downloader provides safe CORS fallback link", downloader.includes("setFallback(url.href)") && html.includes('id="mediaSourceFallback"') && html.includes('rel="noopener noreferrer"')],
   ["Downloader supports cancellation and live progress", downloader.includes("activeController.abort()") && downloader.includes('say(length?("Downloading "')]

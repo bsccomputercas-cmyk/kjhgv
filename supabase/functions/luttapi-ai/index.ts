@@ -138,6 +138,32 @@ function extractOpenAIText(data: any) {
     .filter((part: any) => part.type === "output_text" && typeof part.text === "string")
     .map((part: any) => part.text).join("\n").trim();
 }
+function openAIContent(message: any) {
+  const content: any[] = [{ type: "input_text", text: String(message.content || "").slice(0, 60000) }];
+  for (const attachment of (Array.isArray(message.attachments) ? message.attachments : [])) {
+    if (attachment?.kind === "image" && typeof attachment.data === "string") {
+      content.push({ type: "input_image", image_url: "data:" + attachment.mime_type + ";base64," + attachment.data, detail: "auto" });
+    } else if (attachment?.kind === "video" && Array.isArray(attachment.frames)) {
+      for (let i = 0; i < attachment.frames.length; i++) content.push({ type: "input_image", image_url: "data:image/jpeg;base64," + attachment.frames[i], detail: "low" });
+    }
+  }
+  return content;
+}
+function geminiParts(message: any) {
+  const parts: any[] = [{ text: String(message.content || "").slice(0, 60000) }];
+  for (const attachment of (Array.isArray(message.attachments) ? message.attachments : [])) {
+    if (attachment?.kind === "image" && typeof attachment.data === "string") {
+      parts.push({ inline_data: { mime_type: attachment.mime_type, data: attachment.data } });
+    } else if (attachment?.kind === "video" && Array.isArray(attachment.frames)) {
+      parts.push({ text: "Video duration: " + Number(attachment.duration_seconds || 0) + " seconds. The following are timestamp-ordered sampled frames; describe only what is visible and note that audio was not analyzed." });
+      for (let i = 0; i < attachment.frames.length; i++) {
+        parts.push({ text: "Video frame " + (i + 1) + " of " + attachment.frames.length });
+        parts.push({ inline_data: { mime_type: "image/jpeg", data: attachment.frames[i] } });
+      }
+    }
+  }
+  return parts;
+}
 async function testProvider(name: "openai" | "anthropic" | "gemini" | "groq") {
   const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : name === "groq" ? "GROQ_API_KEY" : "GEMINI_API_KEY";
   const key = Deno.env.get(keyName);
@@ -367,17 +393,25 @@ Deno.serve(async (req: Request) => {
       for (const raw of body.messages) {
         const m = raw as Record<string, unknown>;
         if (!m || !["user", "assistant", "system"].includes(String(m.role)) || typeof m.content !== "string") return response({ error: "Invalid message format." }, 400, origin);
+        if (m.attachments !== undefined && (!Array.isArray(m.attachments) || m.attachments.length > 4)) return response({ error: "Attach up to four image/video files per message." }, 400, origin);
+        for (const a of (Array.isArray(m.attachments) ? m.attachments : []) as any[]) {
+          if (a?.kind === "image") {
+            if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(a.mime_type) || typeof a.data !== "string" || a.data.length > 11_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(a.data)) return response({ error: "Invalid or oversized image attachment." }, 413, origin);
+          } else if (a?.kind === "video") {
+            if (!Array.isArray(a.frames) || a.frames.length < 1 || a.frames.length > 8 || a.frames.some((frame: any) => typeof frame !== "string" || frame.length > 1_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(frame))) return response({ error: "Invalid or oversized video frames." }, 413, origin);
+          } else return response({ error: "Unsupported attachment type." }, 400, origin);
+        }
       }
-      const incoming = body.messages as Record<string, unknown>[];
+      const incoming = body.messages as Record<string, any>[];
       const systemMessages = incoming.filter((m) => m.role === "system").slice(0, 2);
       const conversationMessages = incoming.filter((m) => m.role !== "system").slice(-38);
       const selectedMessages = [...systemMessages, ...conversationMessages];
-      const messages: { role: string; content: string }[] = [];
+      const messages: any[] = [];
       for (const raw of selectedMessages) {
-        const m = raw as Record<string, unknown>;
-        if (!m || !["user", "assistant", "system"].includes(String(m.role)) || typeof m.content !== "string") return response({ error: "Invalid message format." }, 400, origin);
-        messages.push({ role: String(m.role), content: m.content.slice(0, 60_000) });
+        const m = raw as Record<string, any>;
+        messages.push({ role: String(m.role), content: m.content.slice(0, 60_000), ...(Array.isArray(m.attachments) ? { attachments: m.attachments } : {}) });
       }
+      const hasAttachments = messages.some((m) => Array.isArray(m.attachments) && m.attachments.length > 0);
       const requestedProvider = typeof body.provider === "string" ? body.provider.trim().toLowerCase().replace(/[ _]+/g, "-") : "";
       // The product's default assistant is Luttapi Auto. Only explicit provider
       // choices pin a single provider; aliases from older clients resolve to auto.
@@ -399,7 +433,7 @@ Deno.serve(async (req: Request) => {
       if (provider === "auto" || provider === "luttapi-auto") {
         const failures: { provider: string; status?: number; message: string }[] = [];
         // Prioritize the configured Groq key in Auto mode; billing/quota failures from other vendors should not block replies.
-        const order = ["groq", "gemini"].filter((name) => keys[name as keyof typeof keys]) as ("groq" | "gemini")[];
+        const order = (hasAttachments ? ["gemini", "openai"] : ["groq", "gemini"]).filter((name) => keys[name as keyof typeof keys]) as ("groq" | "gemini" | "openai")[];
         for (const name of order) {
           const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : name === "groq" ? "GROQ_API_KEY" : "GEMINI_API_KEY";
           const key = Deno.env.get(keyName);
@@ -408,13 +442,14 @@ Deno.serve(async (req: Request) => {
             try {
               let upstream: Response;
               if (name === "groq") {
+                if (hasAttachments) { failures.push({ provider: name, message: "This provider does not support image/video attachments." }); break; }
                 upstream = await providerRequest("https://api.groq.com/openai/v1/chat/completions", {
                   method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
                   body: JSON.stringify({ model: "openai/gpt-oss-120b", messages, max_completion_tokens: 6144 })
                 });
               } else if (name === "openai") {
                 const instructions = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
-                const input = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
+                const input = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: Array.isArray(m.attachments) && m.attachments.length ? openAIContent(m) : m.content }));
                 upstream = await providerRequest("https://api.openai.com/v1/responses", {
                   method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
                   body: JSON.stringify({ model: "gpt-6.3-astra", instructions, input, max_output_tokens: 6144, reasoning: { effort: "medium" } })
@@ -428,7 +463,7 @@ Deno.serve(async (req: Request) => {
                   body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 6144, system, messages: conversation })
                 });
               } else {
-                const contents = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
+                const contents = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: geminiParts(m) }));
                 const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
                 if (!contents.length) { failures.push({ provider: name, message: "No user message" }); break; }
                 const model = "gemini-3.5-flash-lite";
@@ -499,6 +534,7 @@ Deno.serve(async (req: Request) => {
 
 
       if (provider === "groq") {
+        if (hasAttachments) return response({ error: "The selected Groq model cannot analyze image/video attachments. Switch to Luttapi Auto, Gemini or ChatGPT." }, 400, origin);
         const key = Deno.env.get("GROQ_API_KEY");
         if (!key) return response({ error: "Groq is not configured. Add GROQ_API_KEY to Supabase Edge Function secrets." }, 503, origin);
         const model = "openai/gpt-oss-120b";

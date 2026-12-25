@@ -367,8 +367,16 @@ async function editUploadedVideo(){
    try{
     const frameName="luttapi-analysis-"+j+".jpg";
     const frameExit=await ffmpeg.exec(["-ss",String(at),"-i",inputName,"-frames:v","1","-vf","scale=512:-1","-q:v","8",frameName]);
-    if(frameExit===0){const bytes=await ffmpeg.readFile(frameName);if(bytes?.length){let binary="";for(let k=0;k<bytes.length;k+=0x8000)binary+=String.fromCharCode(...bytes.subarray(k,k+0x8000));frames.push({mime_type:"image/jpeg",data:btoa(binary)})}}
+    if(frameExit===0){const bytes=await ffmpeg.readFile(frameName);if(bytes?.length){let binary="";for(let k=0;k<bytes.length;k+=0x8000)binary+=String.fromCharCode(...bytes.subarray(k,k+0x8000));frames.push({mime_type:"image/jpeg",label:"Source video keyframe at "+at.toFixed(1)+" seconds",data:btoa(binary)})}}
    }catch(_frameError){}
+  }
+  if(frames.length<4){
+   const referenceImage=luttapiVideoAssets.find(x=>x.kind==="image"&&/\\.(?:jpe?g|png)$/i.test(x.path));
+   if(referenceImage){try{const raw=await referenceImage.entry.async("uint8array");if(raw.length<260000){let binary="";for(let k=0;k<raw.length;k+=0x8000)binary+=String.fromCharCode(...raw.subarray(k,k+0x8000));const ex=referenceImage.path.split(".").pop().toLowerCase();frames.push({mime_type:ex==="png"?"image/png":"image/jpeg",label:"Reference image: "+referenceImage.path,data:btoa(binary)})}}catch(_referenceError){}}
+  }
+  if(frames.length<4){
+   const referenceVideo=luttapiVideoAssets.find(x=>x.kind==="video"&&x!==videoAsset);
+   if(referenceVideo){try{const rext=(referenceVideo.path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,""),rname="reference."+rext;await ffmpeg.writeFile(rname,await referenceVideo.entry.async("uint8array"));const rx=await ffmpeg.exec(["-ss","1","-i",rname,"-frames:v","1","-vf","scale=512:-1","-q:v","8","reference-frame.jpg"]);if(rx===0){const rb=await ffmpeg.readFile("reference-frame.jpg");if(rb?.length){let binary="";for(let k=0;k<rb.length;k+=0x8000)binary+=String.fromCharCode(...rb.subarray(k,k+0x8000));frames.push({mime_type:"image/jpeg",label:"Reference video sample: "+referenceVideo.path,data:btoa(binary)})}}}catch(_referenceError){}}
   }
   if(!frames.length)throw new Error("Could not extract video keyframes for AI analysis. Try a supported MP4, MOV or WebM source.");
   $("videoEditStatus").textContent="Luttapi AI is analysing "+frames.length+" sampled source frames and your ZIP inventory…";

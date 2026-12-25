@@ -176,7 +176,7 @@ async function identifyLiveSong(){
   const fingerprint=chroma.fingerprintFromSamples(audioBuffer.sampleRate,channels,samples);
   if(!fingerprint?.compressed)throw new Error("Could not create an audio fingerprint. Try a longer, clearer recording.");
   status.textContent="Searching the free AcoustID music fingerprint database…";
-  const params=new URLSearchParams({client:clientKey,duration:String(Math.round(audioBuffer.duration)),fingerprint:fingerprint.compressed,meta:"recordings releasegroups"});
+  const params=new URLSearchParams({client:clientKey,duration:String(Math.round(audioBuffer.duration)),fingerprint:fingerprint.compressed,meta:"recordings,releasegroups"});
   let acoustidData=null,acoustidError=null;
   try{
    const response=await fetch("https://api.acoustid.org/v2/lookup",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params.toString()});

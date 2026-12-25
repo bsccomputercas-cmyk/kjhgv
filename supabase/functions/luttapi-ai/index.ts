@@ -104,7 +104,7 @@ function guestRateLimit(req: Request, action: string) {
 
 function configured() {
   // Auto mode is intentionally restricted to providers with a no-cost developer tier.
-  // Paid-only credentials are not used by this deployment.
+  // OpenAI is available only when explicitly selected and configured with a server-side key.
   return {
     openai: Boolean(Deno.env.get("OPENAI_API_KEY")),
     anthropic: false,
@@ -205,7 +205,7 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "health") {
     const providers = configured();
-    return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
+    return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
   }
 
   const limited = guestRateLimit(req, String(body.action || ""));

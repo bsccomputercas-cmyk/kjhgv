@@ -236,7 +236,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET") {
     if (new URL(req.url).searchParams.get("action") === "health") {
       const providers = configured();
-      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: false } }, 200, origin);
+      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: Boolean(Deno.env.get("GEMINI_API_KEY")), mediaSearch: true, freeHosting: false } }, 200, origin);
     }
     return response({ error: "Use ?action=health for status, or POST for AI requests." }, 405, origin);
   }
@@ -248,7 +248,7 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "health") {
     const providers = configured();
-    return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
+    return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: Boolean(Deno.env.get("GEMINI_API_KEY")), mediaSearch: true, freeHosting: false } }, 200, origin);
   }
 
   if (body.action === "publish-site") {

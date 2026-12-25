@@ -1,4 +1,6 @@
-# Luttapi Auto
+# Luttapi AI
+
+**Creator and developer: Jubith Lal.** Luttapi AI is created and developed by Jubith Lal.
 
 Luttapi Auto is a public, installable progressive web app with Supabase email/password accounts and an optional browser-only guest mode.
 

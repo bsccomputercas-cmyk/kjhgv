@@ -404,3 +404,6 @@
 .media-url-row input{flex:1;min-width:0;width:100%;padding:12px 14px;border:1px solid var(--border,#444);border-radius:10px;background:var(--surface,#171717);color:inherit;font:inherit}
 .media-url-row button{flex:0 0 auto;white-space:nowrap}
 @media(max-width:560px){.media-url-row{flex-direction:column}.media-url-row button{width:100%}}
+
+/* Image and poster studio controls */
+.image-tool-note{grid-column:1/-1;margin:2px 0 0;color:var(--muted,#9aa3b2);font-size:12px;line-height:1.5}.poster-text-fields{grid-column:1/-1;display:grid;gap:8px;padding:12px;border:1px solid var(--border,#34394a);border-radius:12px;background:rgba(255,255,255,.025)}.poster-text-fields[hidden]{display:none}.poster-text-fields input{width:100%;min-width:0;padding:11px 12px;border:1px solid var(--border,#34394a);border-radius:9px;background:var(--surface,#111522);color:inherit}.image-provider-row{align-items:center}

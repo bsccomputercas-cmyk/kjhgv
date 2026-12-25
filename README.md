@@ -85,3 +85,10 @@ Release note: account sign-in, per-user cloud history, reminders, settings, and 
 - The deployed Supabase Edge Function source is tracked in `supabase/functions/luttapi-ai` and the public-web research function is tracked in `supabase/functions/luttapi-research`.
 - The research endpoint currently searches public DuckDuckGo results; it cannot search private databases, paywalled archives, or every file on the internet. Answers should cite returned source URLs and disclose search limits.
 - Free website publishing uses GitHub Pages and requires a server-side `GITHUB_TOKEN` secret with repository and Pages permissions. Never place that token in the frontend or repository.
+
+
+## Video Studio (expanded)
+
+The Video Studio accepts ZIP archives and nested ZIPs, inventories source media, samples source frames for Gemini edit planning, and renders MP4 exports in browser FFmpeg. Implemented operations include multi-clip merge and reorder, side-by-side split screen, crossfade transitions, trim and remove ranges, silence detection/removal, speed/reverse, final-frame hold, colour correction, .cube LUTs, crop/fit, basic deshake stabilization, video/audio denoise, picture-in-picture, chroma key, title and watermark overlays, SRT/VTT subtitle burn-in, Gemini speech-to-SRT transcription, subtitle translation, replacement audio, voice-over mixing, audio offset, audio extraction, scene-change detection, thumbnails, split-clip ZIP export, compression, and MP4 metadata.
+
+Project import reads basic CMX3600 EDL, FCPXML, and XML clip order when referenced media exists in the ZIP. Proprietary Premiere Pro, DaVinci Resolve, After Effects and similar project formats are not fully imported. Resolution scaling is not AI super-resolution. Gemini planning uses sampled keyframes rather than exhaustive scene-by-scene analysis. Speech transcription converts the selected timeline to mono 16 kHz WAV and limits the upload to 3.5 MB. Browser FFmpeg can fail on large/unsupported files or low-memory devices; a dedicated server renderer would require separately provisioned infrastructure and may incur cost. The original ZIP is never overwritten.

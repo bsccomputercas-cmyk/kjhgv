@@ -406,6 +406,15 @@ async function videoDurationFromAsset(asset){
  try{return await new Promise((resolve,reject)=>{const v=document.createElement("video");v.preload="metadata";v.onloadedmetadata=()=>{const d=v.duration;v.src="";resolve(Number.isFinite(d)?d:0)};v.onerror=()=>reject(new Error("Could not read duration for "+asset.path));v.src=url})}finally{URL.revokeObjectURL(url)}
 }
 async function hasAudioStream(ffmpeg,name){try{return (await ffmpeg.exec(["-i",name,"-map","0:a:0","-t","0.05","-f","null","-"]))===0}catch{return false}}
+function buildMotionKeyframeFilter(raw){
+ const points=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(line=>line.split(",").map(Number));
+ if(points.length<2||points.some(p=>p.length!==4||p.some(n=>!Number.isFinite(n))))throw new Error("Enter at least two keyframes as seconds,zoom,centreX,centreY.");
+ if(points[0][0]!==0)throw new Error("The first motion keyframe must start at 0 seconds.");
+ for(let i=0;i<points.length;i++){const p=points[i];if(p[0]<0||p[1]<1||p[1]>2.5||p[2]<0||p[2]>100||p[3]<0||p[3]>100||(i&&p[0]<=points[i-1][0]))throw new Error("Keyframes must be in increasing time order; zoom 1–2.5 and centre coordinates 0–100.")}
+ const expression=(column)=>{let result=String(points[points.length-1][column]);for(let i=points.length-2;i>=0;i--){const f0=Math.round(points[i][0]*30),f1=Math.round(points[i+1][0]*30),v0=points[i][column],v1=points[i+1][column];result="if(lte(on,"+f1+"),"+v0+"+("+v1+"-"+v0+")*(on-"+f0+")/"+Math.max(1,f1-f0)+","+result+")"}return result.replace(/,/g,"\\,")};
+ const z=expression(1),cx=expression(2),cy=expression(3);
+ return "zoompan=z='"+z+"':x='iw/2-(iw/zoom/2)+("+cx+"/100-0.5)*(iw-iw/zoom)':y='ih/2-(ih/zoom/2)+("+cy+"/100-0.5)*(ih-ih/zoom)':d=1:s=1280x720:fps=30";
+}
 async function transcribeVideoTimeline(ffmpeg,inputNames,durations,timeline,trimStart,trimEnd,useMosaic,useTransitions,transitionDuration,language){
  const args=[],graph=[],labels=[];inputNames.forEach(n=>args.push("-i",n));
  const count=useMosaic?1:inputNames.length;
@@ -476,7 +485,7 @@ async function editUploadedVideo(){
   let videoInput="[vjoined]";
   const videoFilters=[];if(plan.rotate===90)videoFilters.push("transpose=1");else if(plan.rotate===270)videoFilters.push("transpose=2");else if(plan.rotate===180)videoFilters.push("hflip","vflip");
   if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)videoFilters.push("eq=brightness="+plan.brightness+":contrast="+plan.contrast+":saturation="+(plan.grayscale?0:plan.saturation));
-  if(plan.blur>0)videoFilters.push("boxblur="+plan.blur+":1");if(tools.includes("stabilize"))videoFilters.push("deshake");if(tools.includes("denoise-video"))videoFilters.push("hqdn3d");const lutValue=$("videoLutFile").value;if(tools.includes("grading")&&lutValue==="")throw new Error("Choose a .cube LUT for colour grading.");if(lutValue!==""){const lutAsset=luttapiVideoAssets[Number(lutValue)];await ffmpeg.writeFile("luttapi-grade.cube",await lutAsset.entry.async("uint8array"));videoFilters.push("lut3d=file=luttapi-grade.cube")}if(tools.includes("speed")&&plan.speed!==1)videoFilters.push("setpts=PTS/"+plan.speed);if(plan.reverse)videoFilters.push("reverse");
+  if(plan.blur>0)videoFilters.push("boxblur="+plan.blur+":1");if(tools.includes("keyframes"))videoFilters.push(buildMotionKeyframeFilter($("videoMotionKeyframes").value));if(tools.includes("stabilize"))videoFilters.push("deshake");if(tools.includes("denoise-video"))videoFilters.push("hqdn3d");const lutValue=$("videoLutFile").value;if(tools.includes("grading")&&lutValue==="")throw new Error("Choose a .cube LUT for colour grading.");if(lutValue!==""){const lutAsset=luttapiVideoAssets[Number(lutValue)];await ffmpeg.writeFile("luttapi-grade.cube",await lutAsset.entry.async("uint8array"));videoFilters.push("lut3d=file=luttapi-grade.cube")}if(tools.includes("speed")&&plan.speed!==1)videoFilters.push("setpts=PTS/"+plan.speed);if(plan.reverse)videoFilters.push("reverse");
   let duration=Math.min(seconds,(keep.reduce((sum,r)=>sum+(r[1]-r[0]),0))/plan.speed);const freezeRequested=tools.includes("freeze-frame")?Math.max(.1,Math.min(30,Number($("videoFreezeSeconds").value)||2)):0,freezeDuration=Math.min(freezeRequested,Math.max(0,seconds-duration));if(freezeDuration>0){videoFilters.push("tpad=stop_mode=clone:stop_duration="+freezeDuration);duration+=freezeDuration}
   if(keep.length!==1||keep[0][0]!==trimStart||keep[0][1]!==trimEnd){
    const labels=[];keep.forEach((r,i)=>{const s=r[0]-trimStart,e=r[1]-trimStart,v="keepv"+i;graph.push(videoInput+"trim=start="+s.toFixed(3)+":end="+e.toFixed(3)+",setpts=PTS-STARTPTS["+v+"]");labels.push("["+v+"]")});

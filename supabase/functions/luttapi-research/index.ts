@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const allowedOrigins = new Set([
   "https://bsccomputercas-cmyk.github.io",
+  "https://luttapi-ai.onrender.com",
   "http://localhost:5173",
   "http://127.0.0.1:5500"
 ]);

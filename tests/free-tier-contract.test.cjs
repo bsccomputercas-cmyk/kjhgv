@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const edge = fs.readFileSync("supabase/functions/luttapi-ai/index.ts", "utf8");
+const instagram = fs.readFileSync("supabase/functions/instagram-connect/index.ts", "utf8");
 const app = fs.readFileSync("app.js", "utf8");
 const downloader = fs.readFileSync("media-downloader.js", "utf8");
 const html = fs.readFileSync("index.html", "utf8");
@@ -16,6 +17,9 @@ const checks = [
   ["AI endpoints use shared database-backed rate limits", edge.includes("rpc(\"consume_ai_rate_limit\"") && edge.includes("image: { limit: 1, windowMs: 60_000 }") && edge.includes("RATE_LIMIT_SERVICE_UNAVAILABLE")],
   ["Public GitHub publishing is disabled until admin authorization exists", edge.includes("PUBLISHING_TEMPORARILY_DISABLED") && edge.includes("Public website publishing is temporarily disabled")],
   ["Instagram Reel uploads no longer publish public storage URLs", app.includes("private Reel publishing schedule") && !app.includes("getPublicUrl(path)")],
+  ["Instagram scheduler secret is checked against Vault instead of hardcoded in source", instagram.includes('rpc("verify_instagram_cron_secret"') && !instagram.includes("CRON_SECRET =")],
+  ["Instagram publishing uses short-lived signed URLs from private storage", instagram.includes("createSignedUrl(job.video_path, 60 * 60)") && instagram.includes("video_url:signed.signedUrl")],
+  ["Instagram scheduling verifies each user's private storage path", instagram.includes('const prefix = user.id + "/"') && instagram.includes("path.startsWith(prefix)") && !instagram.includes("body.video_url?.startsWith")],
   ["Hosted video generation explicitly unavailable on free tier", edge.includes("VIDEO_GENERATION_NOT_AVAILABLE_ON_FREE_TIER") && html.includes("Not available on free tier")],
   ["Free Gemini audio analysis replaces paid music fingerprint provider", edge.includes("GEMINI_API_KEY") && edge.includes("gemini-2.5-flash") && edge.includes("audio analysis") && !edge.includes("https://api.audd.io/")],
   ["UI exposes ChatGPT, Gemini and Groq provider choices", html.includes('data-provider="openai"') && html.includes('data-provider="gemini"') && html.includes('data-provider="groq"') && !html.includes('data-provider="anthropic"')],

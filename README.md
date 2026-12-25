@@ -76,3 +76,12 @@ The AI provider menu exposes ChatGPT through the OpenAI API connection using the
 
 
 Release note: account sign-in, per-user cloud history, reminders, settings, and the latest AI provider request updates are included in the current source tree.
+
+
+## Reliability fixes (December 2026)
+
+- Chat requests retain the latest 38 conversation messages so the backend's 40-message request limit (including the system instruction) is respected. Older messages remain in the saved chat history.
+- A temporary cloud-history sync failure no longer prevents the AI request from being sent or hides an answer that was already generated; the browser keeps its local copy and logs the sync issue.
+- The deployed Supabase Edge Function source is tracked in `supabase/functions/luttapi-ai` and the public-web research function is tracked in `supabase/functions/luttapi-research`.
+- The research endpoint currently searches public DuckDuckGo results; it cannot search private databases, paywalled archives, or every file on the internet. Answers should cite returned source URLs and disclose search limits.
+- Free website publishing uses GitHub Pages and requires a server-side `GITHUB_TOKEN` secret with repository and Pages permissions. Never place that token in the frontend or repository.

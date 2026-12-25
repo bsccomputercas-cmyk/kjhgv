@@ -392,7 +392,9 @@ async function editUploadedVideo(){
   if(plan.reverse)vf.push("reverse");
   if(plan.fade_in>0)vf.push("fade=t=in:st=0:d="+Math.min(plan.fade_in,duration));
   if(plan.fade_out>0)vf.push("fade=t=out:st="+Math.max(0,duration-plan.fade_out)+":d="+Math.min(plan.fade_out,duration));
-  const resolution=$("videoResolution").value;if(resolution!=="original"){const [w,h]=resolution.split("x");vf.push("scale="+w+":"+h+":force_original_aspect_ratio=decrease","pad="+w+":"+h+":(ow-iw)/2:(oh-ih)/2")}
+  const resolution=$("videoResolution").value,ratio=$("videoAspectRatio").value;
+  if(resolution!=="original"){const [w,h]=resolution.split("x");vf.push("scale="+w+":"+h+":force_original_aspect_ratio=decrease","pad="+w+":"+h+":(ow-iw)/2:(oh-ih)/2")}
+  else if(ratio!=="keep"){const dims={"16:9":[1280,720],"9:16":[720,1280],"1:1":[1080,1080],"4:5":[864,1080],"4:3":[1080,810],"21:9":[1470,630]}[ratio];if(dims)vf.push("scale="+dims[0]+":"+dims[1]+":force_original_aspect_ratio=decrease","pad="+dims[0]+":"+dims[1]+":(ow-iw)/2:(oh-ih)/2")}
   if(vf.length)args.push("-vf",vf.join(","));const fps=$("videoFrameRate").value;if(fps!=="original")args.push("-r",fps);
   if(audioChoice!=="")args.push("-map","0:v:0","-map","1:a:0");else args.push("-map","0:v:0","-map","0:a?");
   const af=[];if(plan.mute)af.push("volume=0");else if(plan.volume!==1)af.push("volume="+plan.volume);
@@ -403,7 +405,7 @@ async function editUploadedVideo(){
   const out=await ffmpeg.readFile(outputName);if(!out?.length)throw new Error("The editor returned an empty video.");
   if(luttapiVideoOutputUrl)URL.revokeObjectURL(luttapiVideoOutputUrl);luttapiVideoOutputUrl=URL.createObjectURL(new Blob([out.buffer],{type:"video/mp4"}));
   $("videoEditedPreview").src=luttapiVideoOutputUrl;$("videoEditedPreview").hidden=false;$("videoEditedDownload").href=luttapiVideoOutputUrl;$("videoEditedDownload").hidden=false;
-  const applied=[];if(plan.trim_start)applied.push("trim");if(plan.speed!==1)applied.push("speed");if(plan.reverse)applied.push("reverse");if(plan.mute)applied.push("mute");if(plan.volume!==1)applied.push("volume");if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)applied.push("colour");if(plan.blur)applied.push("blur");if(plan.rotate)applied.push("rotation");if(plan.fade_in)applied.push("fade in");if(plan.fade_out)applied.push("fade out");if(resolution!=="original")applied.push("resolution");if(fps!=="original")applied.push("frame rate");if(audioChoice!=="")applied.push("replacement audio");
+  const applied=[];if(plan.trim_start)applied.push("trim");if(plan.speed!==1)applied.push("speed");if(plan.reverse)applied.push("reverse");if(plan.mute)applied.push("mute");if(plan.volume!==1)applied.push("volume");if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)applied.push("colour");if(plan.blur)applied.push("blur");if(plan.rotate)applied.push("rotation");if(plan.fade_in)applied.push("fade in");if(plan.fade_out)applied.push("fade out");if(resolution!=="original")applied.push("resolution");if(ratio!=="keep")applied.push("aspect ratio");if(fps!=="original")applied.push("frame rate");if(audioChoice!=="")applied.push("replacement audio");
   $("videoEditStatus").textContent="Export complete. Applied: "+(applied.join(", ")||"duration cap / MP4 export")+". Maximum "+duration+" seconds; shorter footage is not artificially extended. Original ZIP preserved."+(plan.unsupported.length?" Not rendered: "+plan.unsupported.join("; ")+".":"");
  }catch(error){$("videoEditStatus").textContent="Video edit failed: "+(error?.message||"Unknown FFmpeg error.")}finally{$("videoEditRun").disabled=false}
 }

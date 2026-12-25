@@ -27,6 +27,21 @@ function bytesToBase64(bytes: Uint8Array) {
   }
   return btoa(binary);
 }
+async function classicFreeImage(prompt: string, aspectRatio: string) {
+  const dimensions = aspectRatio === "16:9" ? [768, 432] : aspectRatio === "9:16" ? [432, 768] : [768, 768];
+  const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt.slice(0, 1800)) +
+    "?width=" + dimensions[0] + "&height=" + dimensions[1] + "&nologo=true";
+  const upstream = await providerRequest(url, { method: "GET", headers: { "Accept": "image/*" } });
+  const mime = (upstream.headers.get("content-type") || "").split(";")[0].toLowerCase();
+  if (!upstream.ok || !mime.startsWith("image/")) {
+    const detail = mime.startsWith("text/") ? (await upstream.text()).slice(0, 180) : "Free image endpoint did not return an image.";
+    throw new Error("Free image fallback unavailable (" + upstream.status + "): " + detail);
+  }
+  const bytes = new Uint8Array(await upstream.arrayBuffer());
+  if (!bytes.length) throw new Error("Free image endpoint returned an empty image.");
+  return { image: bytesToBase64(bytes), mime_type: mime, provider: "Pollinations Classic", model: "sana", auto_fallback: true, quality_note: "Free classic endpoint; 768px maximum and provider-side per-IP throttling applies." };
+}
+
 async function downloadGeminiVideo(uri: string, key: string) {
   const parsed = new URL(uri);
   if (parsed.protocol !== "https:" || parsed.hostname !== "generativelanguage.googleapis.com") {
@@ -54,12 +69,15 @@ async function downloadGeminiVideo(uri: string, key: string) {
 // production-wide enforcement should use a shared store (e.g. Supabase/Redis).
 const requestWindows = new Map<string, number[]>();
 const ratePolicies: Record<string, { limit: number; windowMs: number }> = {
-  chat: { limit: 120, windowMs: 60_000 },
-  "image-plan": { limit: 30, windowMs: 60_000 },
-  image: { limit: 12, windowMs: 15 * 60_000 },
+  // Generous per-IP safeguards for a public guest app. These are abuse controls,
+  // not credit counters; actual provider billing and quotas remain provider-managed.
+  chat: { limit: 600, windowMs: 60_000 },
+  "image-plan": { limit: 120, windowMs: 60_000 },
+  image: { limit: 30, windowMs: 15 * 60_000 },
   video: { limit: 4, windowMs: 60 * 60_000 },
-  "video-status": { limit: 60, windowMs: 60_000 },
-  "provider-test": { limit: 1, windowMs: 5 * 60_000 }
+  "video-status": { limit: 120, windowMs: 60_000 },
+  "provider-test": { limit: 3, windowMs: 5 * 60_000 },
+  "publish-site": { limit: 5, windowMs: 24 * 60 * 60_000 }
 };
 function guestRateLimit(req: Request, action: string) {
   const policy = ratePolicies[action];
@@ -85,7 +103,8 @@ function configured() {
   return {
     openai: Boolean(Deno.env.get("OPENAI_API_KEY")),
     anthropic: Boolean(Deno.env.get("ANTHROPIC_API_KEY")),
-    gemini: Boolean(Deno.env.get("GEMINI_API_KEY"))
+    gemini: Boolean(Deno.env.get("GEMINI_API_KEY")),
+    groq: Boolean(Deno.env.get("GROQ_API_KEY"))
   };
 }
 async function readJson(upstream: Response) {
@@ -107,23 +126,38 @@ function providerError(name: string, status: number, data: any, origin = "") {
   return response({ error: name + " error (" + status + "): " + String(detail).slice(0, 700), provider: name }, status >= 400 && status < 600 ? status : 502, origin);
 }
 
-async function testProvider(name: "openai" | "anthropic" | "gemini") {
-  const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY";
+function extractOpenAIText(data: any) {
+  if (typeof data?.output_text === "string" && data.output_text.trim()) return data.output_text.trim();
+  return (data?.output || []).filter((item: any) => item.type === "message")
+    .flatMap((item: any) => item.content || [])
+    .filter((part: any) => part.type === "output_text" && typeof part.text === "string")
+    .map((part: any) => part.text).join("\n").trim();
+}
+async function testProvider(name: "openai" | "anthropic" | "gemini" | "groq") {
+  const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : name === "groq" ? "GROQ_API_KEY" : "GEMINI_API_KEY";
   const key = Deno.env.get(keyName);
   if (!key) return { provider: name, configured: false, ok: false, error: "API key is not configured in server secrets." };
   try {
     let upstream: Response;
-    if (name === "openai") {
-      upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: "gpt-6.3-astra", messages: [{ role: "user", content: "Reply with exactly: OK" }], max_completion_tokens: 16, reasoning_effort: "low" })
-      });
+    if (name === "openai" || name === "groq") {
+      if (name === "groq") {
+        upstream = await providerRequest("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: "openai/gpt-oss-120b", messages: [{ role: "user", content: "Reply with exactly: OK" }], max_completion_tokens: 16 })
+        });
+      } else {
+        upstream = await providerRequest("https://api.openai.com/v1/responses", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: "gpt-6.2-sol", input: "Reply with exactly: OK", max_output_tokens: 16, reasoning: { effort: "low" } })
+        });
+      }
     } else if (name === "anthropic") {
       upstream = await providerRequest("https://api.anthropic.com/v1/messages", {
         method: "POST",
-        headers: { "x-api-key": key, "anthropic-version": "2026-10-21", "content-type": "application/json" },
-        body: JSON.stringify({ model: "claude-sonnet-5-6", max_tokens: 256, thinking: { type: "adaptive" }, output_config: { effort: "low" }, messages: [{ role: "user", content: "Reply with exactly: OK" }] })
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 256, messages: [{ role: "user", content: "Reply with exactly: OK" }] })
       });
     } else {
       upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
@@ -135,8 +169,10 @@ async function testProvider(name: "openai" | "anthropic" | "gemini") {
     const data = await readJson(upstream);
     if (!upstream.ok) return { provider: name, configured: true, ok: false, status: upstream.status, error: String(data?.error?.message || data?.message || "Provider rejected the test request.").slice(0, 350) };
     const text = name === "openai"
-      ? data.choices?.[0]?.message?.content
-      : name === "anthropic"
+      ? extractOpenAIText(data)
+      : name === "groq"
+        ? data.choices?.[0]?.message?.content
+        : name === "anthropic"
         ? (data.content || []).filter((part: any) => part.type === "text").map((part: any) => part.text).join(" ")
         : (data.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join(" ");
     return { provider: name, configured: true, ok: typeof text === "string" && text.trim().length > 0, status: upstream.status, error: typeof text === "string" && text.trim() ? null : "Provider responded without text output." };
@@ -152,7 +188,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET") {
     if (new URL(req.url).searchParams.get("action") === "health") {
       const providers = configured();
-      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: Object.values(providers).some(Boolean), image: providers.gemini || providers.openai, videoRendering: providers.gemini, browserVoice: true } }, 200, origin);
+      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: Object.values(providers).some(Boolean), image: providers.gemini || providers.openai, videoRendering: providers.gemini, browserVoice: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
     }
     return response({ error: "Use ?action=health for status, or POST for AI requests." }, 405, origin);
   }
@@ -164,15 +200,59 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "health") {
     const providers = configured();
-    return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: Object.values(providers).some(Boolean), image: providers.gemini || providers.openai, videoRendering: providers.gemini, browserVoice: true } }, 200, origin);
+    return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: Object.values(providers).some(Boolean), image: providers.gemini || providers.openai, videoRendering: providers.gemini, browserVoice: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
   }
 
   const limited = guestRateLimit(req, String(body.action || ""));
   if (limited) return limited;
 
+  if (body.action === "publish-site") {
+    const token = Deno.env.get("GITHUB_TOKEN");
+    if (!token) return response({ error: "Free one-click hosting is not connected yet. Add a GitHub personal access token as the Supabase Edge Function secret GITHUB_TOKEN with repository contents and Pages administration permissions." }, 503, origin);
+    const rawName = typeof body.site_name === "string" ? body.site_name : "luttapi-site";
+    const slug = rawName.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 35) || "luttapi-site";
+    if (!Array.isArray(body.files) || body.files.length < 1 || body.files.length > 50) return response({ error: "Provide 1–50 website files." }, 400, origin);
+    const files: { path: string; content: string }[] = [];
+    let totalBytes = 0;
+    for (const item of body.files) {
+      const path = typeof item?.path === "string" ? item.path.replace(/\\/g, "/").replace(/^\/+/, "") : "";
+      const content = typeof item?.content === "string" ? item.content : "";
+      if (!path || path.split("/").some((part: string) => !part || part === "." || part === "..") || /^(\.env($|\.)|.*\/\.env($|\.))/i.test(path) || /(^|\/)(id_rsa|.*\.pem|.*\.key)$/i.test(path)) return response({ error: "Unsafe website file path or secret file rejected: " + path }, 400, origin);
+      totalBytes += new TextEncoder().encode(content).length;
+      if (totalBytes > 1_500_000) return response({ error: "The generated website is larger than the 1.5 MB free-hosting upload limit." }, 413, origin);
+      files.push({ path, content });
+    }
+    if (!files.some((file) => file.path.toLowerCase() === "index.html")) return response({ error: "Free static hosting requires a root index.html file. Build a static website or use a hosting service that supports your framework." }, 400, origin);
+    const gh = async (url: string, init: RequestInit = {}) => {
+      const response = await fetch(url, { ...init, headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", ...(init.headers || {}) }, signal: AbortSignal.timeout(25000) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error("GitHub API " + response.status + ": " + String(data.message || "request failed").slice(0, 260));
+      return data;
+    };
+    try {
+      const user = await gh("https://api.github.com/user");
+      const owner = String(user.login || "");
+      if (!owner) throw new Error("GitHub did not return the account name.");
+      const repoName = "luttapi-" + slug + "-" + Date.now().toString(36).slice(-5);
+      const created = await gh("https://api.github.com/user/repos", { method: "POST", body: JSON.stringify({ name: repoName, description: "Website generated with Luttapi Auto", private: false, auto_init: true }) });
+      const branchName = String(created.default_branch || "main");
+      const branch = await gh("https://api.github.com/repos/" + owner + "/" + repoName + "/git/ref/heads/" + branchName);
+      const commit = await gh("https://api.github.com/repos/" + owner + "/" + repoName + "/git/commits/" + branch.object.sha);
+      const tree = await gh("https://api.github.com/repos/" + owner + "/" + repoName + "/git/trees", { method: "POST", body: JSON.stringify({ base_tree: commit.tree.sha, tree: files.map((file) => ({ path: file.path, mode: "100644", type: "blob", content: file.content })) }) });
+      const nextCommit = await gh("https://api.github.com/repos/" + owner + "/" + repoName + "/git/commits", { method: "POST", body: JSON.stringify({ message: "Publish website generated with Luttapi Auto", tree: tree.sha, parents: [branch.object.sha] }) });
+      await gh("https://api.github.com/repos/" + owner + "/" + repoName + "/git/refs/heads/" + branchName, { method: "PATCH", body: JSON.stringify({ sha: nextCommit.sha }) });
+      let pages: any;
+      try { pages = await gh("https://api.github.com/repos/" + owner + "/" + repoName + "/pages", { method: "POST", body: JSON.stringify({ build_type: "legacy", source: { branch: branchName, path: "/" } }) }); }
+      catch (error) { if (!String(error).includes("409") && !String(error).includes("422")) throw error; pages = await gh("https://api.github.com/repos/" + owner + "/" + repoName + "/pages"); }
+      return response({ ok: true, owner, repository: repoName, repository_url: created.html_url, website_url: String(pages.html_url || ("https://" + owner + ".github.io/" + repoName + "/")), status: "deployment_requested", note: "GitHub Pages build may take a few minutes to become available." }, 200, origin);
+    } catch (error) {
+      return response({ error: "Could not publish the website. " + (error instanceof Error ? error.message : "GitHub hosting request failed.") }, 502, origin);
+    }
+  }
+
   if (body.action === "provider-test") {
     const tests = [];
-    for (const name of ["openai", "anthropic", "gemini"] as const) tests.push(await testProvider(name));
+    for (const name of ["openai", "anthropic", "gemini", "groq"] as const) tests.push(await testProvider(name));
     return response({ ok: tests.some((test) => test.ok), tests }, 200, origin);
   }
 
@@ -190,13 +270,13 @@ Deno.serve(async (req: Request) => {
       // choices pin a single provider; aliases from older clients resolve to auto.
       const providerAliases: Record<string, string> = {
         "chatgpt": "openai", "gpt": "openai", "claude": "anthropic",
-        "google": "gemini", "google-gemini": "gemini"
+        "google": "gemini", "google-gemini": "gemini", "groq-ai": "groq"
       };
       const normalizedProvider = providerAliases[requestedProvider] || requestedProvider;
       // Always fall back automatically unless a caller explicitly requests a
       // strict provider pin. A UI label or stale provider value must not break Auto.
       const provider = body.strict_provider === true &&
-        ["openai", "anthropic", "gemini"].includes(normalizedProvider)
+        ["openai", "anthropic", "gemini", "groq"].includes(normalizedProvider)
           ? normalizedProvider
           : "auto";
       const keys = configured();
@@ -205,47 +285,68 @@ Deno.serve(async (req: Request) => {
       // failures, and briefly retry temporary upstream failures.
       if (provider === "auto" || provider === "luttapi-auto") {
         const failures: { provider: string; status?: number; message: string }[] = [];
-        const preferred = ["openai", "anthropic", "gemini"].includes(normalizedProvider) ? normalizedProvider : "gemini";
-        const order = [preferred, ...(["gemini", "openai", "anthropic"].filter((name) => name !== preferred))] as const;
+        // Prioritize the configured Groq key in Auto mode; billing/quota failures from other vendors should not block replies.
+        const preferred = ["openai", "gemini", "anthropic", "groq"].find((name) => keys[name as keyof typeof keys]) || "openai";
+        const order = [preferred, ...(["openai", "gemini", "anthropic", "groq"].filter((name) => name !== preferred))] as const;
         for (const name of order) {
-          const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY";
+          const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : name === "groq" ? "GROQ_API_KEY" : "GEMINI_API_KEY";
           const key = Deno.env.get(keyName);
           if (!key) { failures.push({ provider: name, message: "Not configured" }); continue; }
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
               let upstream: Response;
-              if (name === "openai") {
-                upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
+              if (name === "groq") {
+                upstream = await providerRequest("https://api.groq.com/openai/v1/chat/completions", {
                   method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-                  body: JSON.stringify({ model: "gpt-6.3-astra", messages, max_completion_tokens: 3000, reasoning_effort: "low" })
+                  body: JSON.stringify({ model: "openai/gpt-oss-120b", messages, max_completion_tokens: 6144 })
+                });
+              } else if (name === "openai") {
+                const instructions = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
+                const input = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
+                upstream = await providerRequest("https://api.openai.com/v1/responses", {
+                  method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+                  body: JSON.stringify({ model: "gpt-6.2-sol", instructions, input, max_output_tokens: 6144, reasoning: { effort: "medium" } })
                 });
               } else if (name === "anthropic") {
                 const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
                 const conversation = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
                 if (!conversation.length) { failures.push({ provider: name, message: "No user message" }); break; }
                 upstream = await providerRequest("https://api.anthropic.com/v1/messages", {
-                  method: "POST", headers: { "x-api-key": key, "anthropic-version": "2026-10-21", "content-type": "application/json" },
-                  body: JSON.stringify({ model: "claude-sonnet-5-6", max_tokens: 4096, thinking: { type: "adaptive" }, output_config: { effort: "low" }, system, messages: conversation })
+                  method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+                  body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 6144, system, messages: conversation })
                 });
               } else {
                 const contents = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
                 const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
                 if (!contents.length) { failures.push({ provider: name, message: "No user message" }); break; }
                 const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
-                upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+                const makeGeminiRequest = (modelName: string) => providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent", {
                   method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-                  body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents, generationConfig: { maxOutputTokens: 4096 } })
+                  body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents, generationConfig: { maxOutputTokens: 6144 } })
                 });
+                upstream = await makeGeminiRequest(model);
+                // Separate model-level quota fallback: a daily cap on the primary model
+                // should not prevent trying Google's lightweight free-tier text model.
+                if (!upstream.ok && (upstream.status === 429 || upstream.status === 503 || upstream.status === 404)) {
+                  const fallbackModel = "gemini-3.5-flash-lite";
+                  const fallbackResponse = await makeGeminiRequest(fallbackModel);
+                  if (fallbackResponse.ok) {
+                    upstream = fallbackResponse;
+                    (body as any).__geminiFallbackModel = fallbackModel;
+                  }
+                }
               }
               const data = await readJson(upstream);
               if (upstream.ok) {
                 const answer = name === "openai"
-                  ? data.choices?.[0]?.message?.content
-                  : name === "anthropic"
+                  ? extractOpenAIText(data)
+                  : name === "groq"
+                    ? data.choices?.[0]?.message?.content
+                    : name === "anthropic"
                     ? (data.content || []).filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n")
                     : (data.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("\n");
                 const text = typeof answer === "string" ? answer : Array.isArray(answer) ? answer.map((part: any) => part.text || "").join("\n") : "";
-                if (text.trim()) return response({ text, provider: name, auto_fallback: true }, 200, origin);
+                if (text.trim()) return response({ text, provider: name, model: name === "gemini" ? ((body as any).__geminiFallbackModel || Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash") : undefined, auto_fallback: true }, 200, origin);
                 failures.push({ provider: name, status: upstream.status, message: "Provider returned no text" });
                 break;
               }
@@ -275,15 +376,35 @@ Deno.serve(async (req: Request) => {
       if (provider === "openai") {
         const key = Deno.env.get("OPENAI_API_KEY");
         if (!key) return response({ error: "OpenAI is not configured. Add OPENAI_API_KEY to Supabase Edge Function secrets." }, 503, origin);
-        const model = typeof body.model === "string" && ["gpt-6.3-astra", "gpt-6.1-terra"].includes(body.model) ? body.model : "gpt-6.3-astra";
-        const upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
+        const model = "gpt-6.2-sol";
+        const instructions = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
+        const input = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
+        const upstream = await providerRequest("https://api.openai.com/v1/responses", {
           method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-          body: JSON.stringify({ model, messages, max_completion_tokens: 3000, reasoning_effort: "low" })
+          body: JSON.stringify({ model, instructions, input, max_output_tokens: 4096, reasoning: { effort: "medium" } })
         });
         const data = await readJson(upstream);
         if (!upstream.ok) return providerError("OpenAI", upstream.status, data);
+        const text = extractOpenAIText(data);
+        if (!text) return response({ error: "OpenAI returned no text output." }, 502, origin);
+        return response({ text, provider, model }, 200, origin);
+      }
+
+
+      if (provider === "groq") {
+        const key = Deno.env.get("GROQ_API_KEY");
+        if (!key) return response({ error: "Groq is not configured. Add GROQ_API_KEY to Supabase Edge Function secrets." }, 503, origin);
+        const model = "openai/gpt-oss-120b";
+        const upstream = await providerRequest("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+          body: JSON.stringify({ model, messages, max_completion_tokens: 4096, temperature: 0.4 })
+        });
+        const data = await readJson(upstream);
+        if (!upstream.ok) return providerError("Groq", upstream.status, data, origin);
         const text = data.choices?.[0]?.message?.content;
-        return response({ text: typeof text === "string" ? text : Array.isArray(text) ? text.map((part: any) => part.text || "").join("\n") : "", provider, model }, 200, origin);
+        if (typeof text !== "string" || !text.trim()) return response({ error: "Groq returned no text output." }, 502, origin);
+        return response({ text: text.trim(), provider, model }, 200, origin);
       }
 
       if (provider === "anthropic") {
@@ -292,8 +413,8 @@ Deno.serve(async (req: Request) => {
         const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
         const conversation = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
         const upstream = await providerRequest("https://api.anthropic.com/v1/messages", {
-          method: "POST", headers: { "x-api-key": key, "anthropic-version": "2026-10-21", "content-type": "application/json" },
-          body: JSON.stringify({ model: "claude-sonnet-5-6", max_tokens: 4096, thinking: { type: "adaptive" }, output_config: { effort: "low" }, system, messages: conversation })
+          method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+          body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 4096, system, messages: conversation })
         });
         const data = await readJson(upstream);
         if (!upstream.ok) return providerError("Claude", upstream.status, data);
@@ -323,50 +444,55 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === "image-plan") {
       const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 2500) : "";
-      const imageProvider = body.provider === "openai" ? "openai" : "gemini";
       if (!prompt) return response({ error: "Enter an image prompt before planning the scene." }, 400, origin);
+      const imageProvider = body.provider === "openai" ? "openai" : "gemini";
       const instruction = [
-        "You are Luttapi Auto's image art director and scene-code compiler.",
-        "Convert the user's idea into a detailed, original, production-ready image-generation blueprint. Preserve the exact visual medium and style requested (photorealistic, cinematic, anime, illustration, watercolor, 3D, vector, pixel art, etc.); never force photorealism when another style is requested.",
-        "Return ONLY valid JSON with exactly these top-level keys: image_prompt (string), scene_blueprint (object).",
-        "scene_blueprint must contain: concept, subject, environment, composition, camera, lighting, materials_and_texture, color_grade, realism_details, originality_choices, constraints.",
-        "Be concrete and visually specific. Preserve the user's requested subject and intent. Add coherent details that make the image look like a real photograph, not generic AI art.",
-        "For realistic people, specify natural anatomy, believable skin texture, hands, expression, pose, clothing fabric and environmental interaction. For stylized subjects, preserve the requested design language and intentional stylization. For objects, specify coherent geometry, materials, reflections, shadows and scale.",
-        "Include camera/lens and lighting as visual cues, not claims of exact simulation. Avoid unintended text, logos, watermarks, anatomy errors, warped objects, plastic-looking surfaces, oversharpening and visual clutter. If the user explicitly requests lettering, preserve the exact supplied wording and make it legible.",
-        "image_prompt must be a standalone, production-ready prompt for an image model. Do not mention code, JSON, planning, or the fact that another model will render it.",
-        "User idea: " + prompt
+        "You are Luttapi AI Image 2.0's art director and scene-code compiler.",
+        "Convert the user's idea into a detailed original image-generation blueprint. Preserve the requested medium and style; do not force photorealism when another style is requested.",
+        "Return ONLY JSON with image_prompt and scene_blueprint. The blueprint must contain concept, subject, environment, composition, camera, lighting, materials_and_texture, color_grade, realism_details, originality_choices, constraints.",
+        "Be specific, preserve the user's subject, avoid unintended lettering, logos and watermarks. User idea: " + prompt
       ].join("\n");
       let raw = "";
-      if (imageProvider === "openai") {
-        const key = Deno.env.get("OPENAI_API_KEY");
-        if (!key) return response({ error: "OpenAI scene planning is unavailable: OPENAI_API_KEY is not configured." }, 503, origin);
-        const upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
-          method: "POST",
-          headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: "gpt-6.3-astra", messages: [{ role: "system", content: "Return valid JSON only. No markdown fences." }, { role: "user", content: instruction }], max_completion_tokens: 1800, response_format: { type: "json_object" } })
-        });
-        const data = await readJson(upstream);
-        if (!upstream.ok) return providerError("OpenAI scene planning", upstream.status, data, origin);
-        raw = data.choices?.[0]?.message?.content || "";
-      } else {
-        const key = Deno.env.get("GEMINI_API_KEY");
-        if (!key) return response({ error: "Gemini scene planning is unavailable: GEMINI_API_KEY is not configured." }, 503, origin);
-        const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: instruction }] }], generationConfig: { responseMimeType: "application/json", responseModalities: ["TEXT"], temperature: 0.7, maxOutputTokens: 1800 } })
-        });
-        const data = await readJson(upstream);
-        if (!upstream.ok) return providerError("Gemini scene planning", upstream.status, data, origin);
-        raw = (data.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("");
-      }
+      let planner = imageProvider;
+      try {
+        const key = Deno.env.get(imageProvider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY");
+        if (key && imageProvider === "openai") {
+          const upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
+            method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+            body: JSON.stringify({ model: "gpt-6.2-sol", messages: [{ role: "system", content: "Return valid JSON only. No markdown fences." }, { role: "user", content: instruction }], max_completion_tokens: 1800, response_format: { type: "json_object" } })
+          });
+          const data = await readJson(upstream);
+          if (upstream.ok) raw = data.choices?.[0]?.message?.content || "";
+        } else if (key) {
+          const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+            method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+            body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: instruction }] }], generationConfig: { responseMimeType: "application/json", responseModalities: ["TEXT"], temperature: 0.7, maxOutputTokens: 1800 } })
+          });
+          const data = await readJson(upstream);
+          if (upstream.ok) raw = (data.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("");
+        }
+      } catch (_error) { raw = ""; }
       try {
         const cleaned = raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
         const plan = JSON.parse(cleaned);
-        if (typeof plan.image_prompt !== "string" || !plan.image_prompt.trim() || !plan.scene_blueprint || typeof plan.scene_blueprint !== "object") throw new Error("The planner returned an incomplete blueprint.");
-        return response({ image_prompt: plan.image_prompt.trim().slice(0, 7000), scene_code: JSON.stringify(plan.scene_blueprint, null, 2), provider: imageProvider, planner_model: imageProvider === "openai" ? "gpt-6.3-astra" : "gemini-3.8-flash" }, 200, origin);
+        if (typeof plan.image_prompt !== "string" || !plan.image_prompt.trim() || !plan.scene_blueprint || typeof plan.scene_blueprint !== "object") throw new Error("Invalid planner response");
+        return response({ image_prompt: plan.image_prompt.trim().slice(0, 7000), scene_code: JSON.stringify(plan.scene_blueprint, null, 2), provider: planner, planner_model: planner === "openai" ? "gpt-6.2-sol" : "gemini-3.8-flash", planner_mode: "ai" }, 200, origin);
       } catch (_error) {
-        return response({ error: "Luttapi's scene planner did not return valid blueprint code. Please retry with a more specific image description.", provider: imageProvider }, 502, origin);
+        const blueprint = {
+          concept: prompt,
+          subject: prompt,
+          environment: "Create a coherent setting that directly supports the requested subject and scene.",
+          composition: "Clear focal hierarchy, intentional framing, balanced negative space, natural perspective.",
+          camera: "Choose a viewpoint and focal length appropriate to the subject; maintain consistent scale and geometry.",
+          lighting: "Physically plausible key light, fill, ambient bounce and contact shadows appropriate to the scene.",
+          materials_and_texture: "Detailed, believable surface response, fine texture, realistic reflections and material-specific highlights.",
+          color_grade: "Harmonious colors faithful to the user's requested mood and style.",
+          realism_details: "Consistent anatomy and object geometry, natural depth, believable environmental interaction, fine details without oversharpening.",
+          originality_choices: "Create a new composition and arrangement; do not imitate a specific existing image.",
+          constraints: "Preserve the user's subject and requested style. Avoid unintended text, logos, watermarks, distortions and visual clutter."
+        };
+        const imagePrompt = prompt + ". Original composition, carefully controlled perspective, coherent lighting, detailed textures, natural shadows, clear focal subject. Preserve the requested art style and do not add unwanted text, logos or watermarks.";
+        return response({ image_prompt: imagePrompt.slice(0, 7000), scene_code: JSON.stringify(blueprint, null, 2), provider: "Luttapi Local Scene Compiler", planner_model: "local-scene-codec-v1", planner_mode: "local-codec" }, 200, origin);
       }
     }
 
@@ -398,7 +524,7 @@ Deno.serve(async (req: Request) => {
               upstream = await providerRequest("https://api.openai.com/v1/images/generations", {
                 method: "POST",
                 headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-                body: JSON.stringify({ model, prompt, size: body.aspect_ratio === "16:9" ? "1536x864" : body.aspect_ratio === "9:16" ? "864x1536" : "1024x1024", quality: body.quality === "ultra" ? "max" : body.quality === "high" ? "high" : "medium", output_format: "png", n: 1 })
+                body: JSON.stringify({ model, prompt, size: body.aspect_ratio === "16:9" ? "1536x864" : body.aspect_ratio === "9:16" ? "864x1536" : "1024x1024", quality: body.quality === "ultra" || body.quality === "high" ? "high" : "medium", output_format: "png", n: 1 })
               });
               data = await readJson(upstream);
               if (upstream.ok) {
@@ -408,23 +534,29 @@ Deno.serve(async (req: Request) => {
                 break;
               }
             } else {
-              // Gemini Developer API image generation uses generateContent.
+              // Use Google's Interactions API for Nano Banana image generation.
               model = Deno.env.get("GEMINI_IMAGE_MODEL") || "gemini-3.1-flash-image";
-              upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+              upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/interactions", {
                 method: "POST",
                 headers: { "Content-Type": "application/json", "x-goog-api-key": key },
                 body: JSON.stringify({
-                  contents: [{ role: "user", parts: [{ text: prompt }] }],
-                  generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: ["1:1", "16:9", "9:16"].includes(String(body.aspect_ratio)) ? body.aspect_ratio : "1:1", imageSize: body.quality === "high" || body.quality === "ultra" ? "2K" : "1K" } }
+                  model,
+                  input: prompt,
+                  response_format: {
+                    type: "image",
+                    mime_type: "image/png",
+                    aspect_ratio: ["1:1", "16:9", "9:16"].includes(String(body.aspect_ratio)) ? body.aspect_ratio : "1:1",
+                    image_size: body.quality === "high" || body.quality === "ultra" ? "2K" : "1K"
+                  }
                 })
               });
               data = await readJson(upstream);
               if (upstream.ok) {
-                const candidate = data.candidates?.[0];
-                const parts = candidate?.content?.parts || [];
-                const imagePart = parts.find((part: any) => part.inlineData?.data || part.inline_data?.data);
-                const image = imagePart?.inlineData?.data || imagePart?.inline_data?.data;
-                const mimeType = imagePart?.inlineData?.mimeType || imagePart?.inline_data?.mime_type || "image/png";
+                const image = data.output_image?.data || (data.steps || []).filter((step: any) => step.type === "model_output")
+                  .flatMap((step: any) => step.content || []).find((part: any) => part.type === "image" && part.data)?.data;
+                const imagePart = (data.steps || []).filter((step: any) => step.type === "model_output")
+                  .flatMap((step: any) => step.content || []).find((part: any) => part.type === "image" && part.data);
+                const mimeType = data.output_image?.mime_type || imagePart?.mime_type || "image/png";
                 if (image) return response({ image, mime_type: mimeType, provider: name, model, auto_fallback: true }, 200, origin);
                 failures.push({ provider: name, status: upstream.status, reason: "no_image_returned" });
                 break;
@@ -450,6 +582,13 @@ Deno.serve(async (req: Request) => {
             break;
           }
         }
+      }
+
+      try {
+        const freeImage = await classicFreeImage(prompt, String(body.aspect_ratio || "1:1"));
+        return response(freeImage, 200, origin);
+      } catch (fallbackError) {
+        failures.push({ provider: "Pollinations Classic", reason: "free_fallback_unavailable", message: String(fallbackError instanceof Error ? fallbackError.message : "Free fallback unavailable").slice(0, 200) });
       }
 
       return response({

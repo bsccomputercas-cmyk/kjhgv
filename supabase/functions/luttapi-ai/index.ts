@@ -338,10 +338,26 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === "music-recognize") {
-      return response({
-        error: "Live song fingerprint recognition is not enabled in the free-only build. The available public music catalogue can search song titles, but matching a microphone recording requires a separately hosted recognition provider with its own quota or paid plan.",
-        code: "MUSIC_RECOGNITION_NOT_AVAILABLE_ON_FREE_TIER"
-      }, 503, origin);
+      const key = Deno.env.get("GEMINI_API_KEY");
+      if (!key) return response({ error: "Song identification needs GEMINI_API_KEY in Supabase Edge Function secrets. Gemini's free developer tier may be used subject to its current quota." }, 503, origin);
+      const audio = body.audio && typeof body.audio === "object" ? body.audio as Record<string, unknown> : {};
+      const mime = audio.mime_type === "audio/wav" ? "audio/wav" : "";
+      const data = typeof audio.data === "string" ? audio.data : "";
+      if (!mime || !data || data.length > 4_800_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return response({ error: "Provide a valid WAV recording under 3.5 MB." }, 413, origin);
+      const prompt = "Identify the commercially released song heard in this audio sample if possible. Return ONLY valid JSON with keys title, artist, album, confidence, explanation. If you cannot identify it confidently, set title and artist to empty strings and confidence to low. Never invent a song or artist. Do not identify spoken words as a song.";
+      const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 512 } })
+      });
+      const result = await readJson(upstream);
+      if (!upstream.ok) return providerError("Gemini music identification", upstream.status, result, origin);
+      const raw = result.candidates?.[0]?.content?.parts?.map((part: any) => part.text || "").join("") || "";
+      let match: any = {};
+      try { match = JSON.parse(raw.replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "")); } catch { return response({ error: "The audio model could not return a valid song match. Try a clearer sample." }, 502, origin); }
+      const title = typeof match.title === "string" ? match.title.trim().slice(0, 180) : "";
+      const artist = typeof match.artist === "string" ? match.artist.trim().slice(0, 180) : "";
+      if (!title || !artist) return response({ result: { title: "", artist: "", confidence: "low", explanation: typeof match.explanation === "string" ? match.explanation.slice(0, 300) : "No confident match." }, provider: "Gemini audio analysis", method: "AI audio analysis, not fingerprint matching" }, 200, origin);
+      return response({ result: { title, artist, album: typeof match.album === "string" ? match.album.slice(0, 180) : "", confidence: ["high", "medium", "low"].includes(match.confidence) ? match.confidence : "medium", explanation: typeof match.explanation === "string" ? match.explanation.slice(0, 300) : "" }, provider: "Gemini audio analysis", method: "AI audio analysis, not fingerprint matching", search_url: "https://music.youtube.com/search?q=" + encodeURIComponent(title + " " + artist) }, 200, origin);
     }
 
     if (body.action === "chat") {

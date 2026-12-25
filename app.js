@@ -341,35 +341,51 @@ async function loadLuttapiFFmpeg(){
  await ffmpeg.load({coreURL:await toBlobURL(base+"/ffmpeg-core.js","text/javascript"),wasmURL:await toBlobURL(base+"/ffmpeg-core.wasm","application/wasm")});
  ffmpeg.__fetchFile=fetchFile;luttapiFfmpeg=ffmpeg;return ffmpeg;
 }
+async function requestVideoEditPlan(prompt,seconds,videoAsset,tools){
+ const inventory=luttapiVideoAssets.map(x=>({file:x.path,type:x.kind}));
+ const system="You are a conservative video-edit decision compiler. Return ONLY valid JSON. Do only edits explicitly requested. Schema: {\"trim_start\":number,\"trim_end\":number|null,\"speed\":number,\"reverse\":boolean,\"mute\":boolean,\"volume\":number,\"brightness\":number,\"contrast\":number,\"saturation\":number,\"grayscale\":boolean,\"blur\":number,\"rotate\":0|90|180|270,\"fade_in\":number,\"fade_out\":number,\"unsupported\":string[]}. Defaults: 0,null,1,false,false,1,0,1,1,false,0,0,0,0. Ranges: speed .25-4; volume 0-3; brightness -1..1; contrast .5..2; saturation 0..3; blur 0..20; fade durations 0..10. Put unsupported requests in unsupported; never approximate them. No unrequested transitions, titles, subtitles, music or polish. Output duration is a maximum cap, not permission to fabricate footage. Preserve all source files.";
+ const user="Instructions: "+(prompt||"Only selected tools.")+"\nSelected tools: "+tools.join(", ")+"\nOutput duration: "+seconds+" seconds\nMain source: "+videoAsset.path+"\nZIP inventory: "+JSON.stringify(inventory);
+ const d=await callFunction({action:"chat",provider:"gemini",strict_provider:false,messages:[{role:"system",content:system},{role:"user",content:user}]});
+ const raw=String(d.text||"").trim().replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,""),p=JSON.parse(raw),n=(v,lo,hi,def)=>Number.isFinite(Number(v))?Math.max(lo,Math.min(hi,Number(v))):def;
+ return {trim_start:n(p.trim_start,0,3600,0),trim_end:p.trim_end==null?null:n(p.trim_end,0,7200,null),speed:n(p.speed,.25,4,1),reverse:p.reverse===true,mute:p.mute===true,volume:n(p.volume,0,3,1),brightness:n(p.brightness,-1,1,0),contrast:n(p.contrast,.5,2,1),saturation:n(p.saturation,0,3,1),grayscale:p.grayscale===true,blur:n(p.blur,0,20,0),rotate:[0,90,180,270].includes(Number(p.rotate))?Number(p.rotate):0,fade_in:n(p.fade_in,0,10,0),fade_out:n(p.fade_out,0,10,0),unsupported:Array.isArray(p.unsupported)?p.unsupported.map(x=>String(x).slice(0,180)).slice(0,12):[]};
+}
 async function editUploadedVideo(){
  if(!luttapiVideoAssets.length){$("videoEditStatus").textContent="Upload a ZIP containing at least one supported video file.";return}
  const seconds=Number($("videoOutputSeconds").value),videoIndex=Number($("videoMainFile").value),videoAsset=luttapiVideoAssets.filter(x=>x.kind==="video")[videoIndex];
  if(!Number.isFinite(seconds)||seconds<1||seconds>3600){$("videoEditStatus").textContent="Please enter how many seconds you need (1–3600).";$("videoOutputSeconds").focus();return}
  if(!videoAsset){$("videoEditStatus").textContent="Choose the main source video.";return}
  const prompt=$("videoEditPrompt").value.trim(),tools=[...document.querySelectorAll(".video-tool-options input:checked")].map(x=>x.value);
- const requested=prompt+" "+tools.join(" ");
- const startMatch=requested.match(/(?:trim|cut|remove|skip)\s+(?:the\s+)?(?:first\s+)?(\d+(?:\.\d+)?)\s*(?:seconds?|secs?)\s*(?:from\s+the\s+)?(?:beginning|start)?/i);
- let ffmpeg; $("videoEditRun").disabled=true;
- let outputName="luttapi-edited-video.mp4";
+ let ffmpeg,plan; $("videoEditRun").disabled=true;const outputName="luttapi-edited-video.mp4";
  try{
+  $("videoEditStatus").textContent="Luttapi AI is translating your instructions into an edit plan…";
+  plan=await requestVideoEditPlan(prompt,seconds,videoAsset,tools);
   ffmpeg=await loadLuttapiFFmpeg();
-  const fetchFile=ffmpeg.__fetchFile;const ext=(videoAsset.path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"");const inputName="source."+ext;
-  const bytes=await videoAsset.entry.async("uint8array");await ffmpeg.writeFile(inputName,bytes);
-  const args=["-i",inputName];const audioChoice=$("videoAudioFile").value;
-  if(audioChoice!==""){const audioAsset=luttapiVideoAssets[Number(audioChoice)];const audioExt=(audioAsset.path.split(".").pop()||"mp3").toLowerCase().replace(/[^a-z0-9]/g,"");const audioName="replacement."+audioExt;await ffmpeg.writeFile(audioName,await audioAsset.entry.async("uint8array"));args.push("-i",audioName)}
-  if(startMatch)args.push("-ss",String(Number(startMatch[1])));
-  args.push("-t",String(seconds));
-  const resolution=$("videoResolution").value;if(resolution!=="original")args.push("-vf","scale="+resolution.replace("x",":")+" :force_original_aspect_ratio=decrease".replace(" ",""));
-  const fps=$("videoFrameRate").value;if(fps!=="original")args.push("-r",fps);
-  if(audioChoice!=="")args.push("-map","0:v:0","-map","1:a:0","-shortest");else args.push("-map","0:v:0","-map","0:a?");
+  const ext=(videoAsset.path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,""),inputName="source."+ext;
+  await ffmpeg.writeFile(inputName,await videoAsset.entry.async("uint8array"));
+  const args=["-ss",String(plan.trim_start),"-i",inputName],audioChoice=$("videoAudioFile").value;
+  if(audioChoice!==""){const a=luttapiVideoAssets[Number(audioChoice)],ae=(a.path.split(".").pop()||"mp3").toLowerCase().replace(/[^a-z0-9]/g,""),an="replacement."+ae;await ffmpeg.writeFile(an,await a.entry.async("uint8array"));args.push("-i",an)}
+  const duration=plan.trim_end==null?seconds:Math.max(.1,Math.min(seconds,plan.trim_end-plan.trim_start));args.push("-t",String(duration));
+  const vf=[];
+  if(plan.rotate===90)vf.push("transpose=1");else if(plan.rotate===270)vf.push("transpose=2");else if(plan.rotate===180)vf.push("hflip","vflip");
+  if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)vf.push("eq=brightness="+plan.brightness+":contrast="+plan.contrast+":saturation="+(plan.grayscale?0:plan.saturation));
+  if(plan.blur>0)vf.push("boxblur="+plan.blur+":1");
+  if(plan.speed!==1)vf.push("setpts=PTS/"+plan.speed);
+  if(plan.reverse)vf.push("reverse");
+  if(plan.fade_in>0)vf.push("fade=t=in:st=0:d="+Math.min(plan.fade_in,duration));
+  if(plan.fade_out>0)vf.push("fade=t=out:st="+Math.max(0,duration-plan.fade_out)+":d="+Math.min(plan.fade_out,duration));
+  const resolution=$("videoResolution").value;if(resolution!=="original"){const [w,h]=resolution.split("x");vf.push("scale="+w+":"+h+":force_original_aspect_ratio=decrease","pad="+w+":"+h+":(ow-iw)/2:(oh-ih)/2")}
+  if(vf.length)args.push("-vf",vf.join(","));const fps=$("videoFrameRate").value;if(fps!=="original")args.push("-r",fps);
+  if(audioChoice!=="")args.push("-map","0:v:0","-map","1:a:0");else args.push("-map","0:v:0","-map","0:a?");
+  const af=[];if(plan.mute)af.push("volume=0");else if(plan.volume!==1)af.push("volume="+plan.volume);
+  if(plan.speed!==1){let factor=plan.speed;while(factor>2){af.push("atempo=2");factor/=2}while(factor<.5){af.push("atempo=0.5");factor/=.5}if(Math.abs(factor-1)>.001)af.push("atempo="+factor)}
+  if(plan.reverse)af.push("areverse");if(plan.fade_in>0)af.push("afade=t=in:st=0:d="+Math.min(plan.fade_in,duration));if(plan.fade_out>0)af.push("afade=t=out:st="+Math.max(0,duration-plan.fade_out)+":d="+Math.min(plan.fade_out,duration));if(af.length)args.push("-af",af.join(","));
   args.push("-c:v","libx264","-preset","ultrafast","-crf",$("videoQuality").value==="small"?"28":$("videoQuality").value==="lossless"?"18":"23","-c:a","aac","-b:a","192k","-movflags","+faststart",outputName);
-  $("videoEditStatus").textContent="Applying requested supported edits and preserving the original audio unless you selected a replacement…";
-  const exit=await ffmpeg.exec(args);if(exit!==0)throw new Error("FFmpeg could not process this source. Try MP4/MOV/WebM or a smaller file.");
+  $("videoEditStatus").textContent="Rendering only the requested operations…";const exit=await ffmpeg.exec(args);if(exit!==0)throw new Error("FFmpeg could not process this source. Try MP4/MOV/WebM or a smaller file.");
   const out=await ffmpeg.readFile(outputName);if(!out?.length)throw new Error("The editor returned an empty video.");
-  if(luttapiVideoOutputUrl)URL.revokeObjectURL(luttapiVideoOutputUrl);
-  luttapiVideoOutputUrl=URL.createObjectURL(new Blob([out.buffer],{type:"video/mp4"}));
+  if(luttapiVideoOutputUrl)URL.revokeObjectURL(luttapiVideoOutputUrl);luttapiVideoOutputUrl=URL.createObjectURL(new Blob([out.buffer],{type:"video/mp4"}));
   $("videoEditedPreview").src=luttapiVideoOutputUrl;$("videoEditedPreview").hidden=false;$("videoEditedDownload").href=luttapiVideoOutputUrl;$("videoEditedDownload").hidden=false;
-  $("videoEditStatus").textContent="Finished: MP4 exported at up to "+seconds+" seconds. Source ZIP and original files were not changed."+(requested.trim()?" Note: only duration, optional beginning trim, replacement audio, resolution and frame rate are currently executed; other requested effects are not yet available in this first renderer.":"");
+  const applied=[];if(plan.trim_start)applied.push("trim");if(plan.speed!==1)applied.push("speed");if(plan.reverse)applied.push("reverse");if(plan.mute)applied.push("mute");if(plan.volume!==1)applied.push("volume");if(plan.brightness!==0||plan.contrast!==1||plan.saturation!==1||plan.grayscale)applied.push("colour");if(plan.blur)applied.push("blur");if(plan.rotate)applied.push("rotation");if(plan.fade_in)applied.push("fade in");if(plan.fade_out)applied.push("fade out");if(resolution!=="original")applied.push("resolution");if(fps!=="original")applied.push("frame rate");if(audioChoice!=="")applied.push("replacement audio");
+  $("videoEditStatus").textContent="Export complete. Applied: "+(applied.join(", ")||"duration cap / MP4 export")+". Maximum "+duration+" seconds; shorter footage is not artificially extended. Original ZIP preserved."+(plan.unsupported.length?" Not rendered: "+plan.unsupported.join("; ")+".":"");
  }catch(error){$("videoEditStatus").textContent="Video edit failed: "+(error?.message||"Unknown FFmpeg error.")}finally{$("videoEditRun").disabled=false}
 }
 $("videoEditRun").addEventListener("click",editUploadedVideo);

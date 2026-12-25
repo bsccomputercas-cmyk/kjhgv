@@ -28,7 +28,7 @@ function bytesToBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 async function classicFreeImage(prompt: string, aspectRatio: string) {
-  const dimensions = aspectRatio === "16:9" ? [768, 432] : aspectRatio === "9:16" ? [432, 768] : [768, 768];
+  const dimensions = aspectRatio === "16:9" ? [768, 432] : aspectRatio === "9:16" ? [432, 768] : aspectRatio === "4:5" ? [614, 768] : [768, 768];
   const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt.slice(0, 1800)) +
     "?width=" + dimensions[0] + "&height=" + dimensions[1] + "&nologo=true";
   const upstream = await providerRequest(url, { method: "GET", headers: { "Accept": "image/*" } });

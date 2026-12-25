@@ -433,7 +433,7 @@ Deno.serve(async (req: Request) => {
       if (provider === "auto" || provider === "luttapi-auto") {
         const failures: { provider: string; status?: number; message: string }[] = [];
         // Prioritize the configured Groq key in Auto mode; billing/quota failures from other vendors should not block replies.
-        const order = (hasAttachments ? ["gemini", "openai"] : ["groq", "gemini"]).filter((name) => keys[name as keyof typeof keys]) as ("groq" | "gemini" | "openai")[];
+        const order = (hasAttachments ? ["gemini"] : ["groq", "gemini"]).filter((name) => keys[name as keyof typeof keys]) as ("groq" | "gemini")[];
         for (const name of order) {
           const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : name === "groq" ? "GROQ_API_KEY" : "GEMINI_API_KEY";
           const key = Deno.env.get(keyName);

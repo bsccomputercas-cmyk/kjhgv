@@ -281,3 +281,56 @@
  .bottom-nav .nav-tool .nav-icon{width:24px!important;height:24px!important;min-width:24px!important;min-height:24px!important;flex-basis:24px!important}
  .bottom-nav .nav-tool .nav-icon svg{width:16px!important;height:16px!important;min-width:16px!important;min-height:16px!important}
 }
+
+
+/* Persistent live-assistance launcher: center-right floating position. */
+.live-voice-float{
+ position:fixed!important;
+ z-index:69!important;
+ top:50%!important;
+ right:clamp(14px,3.2vw,42px)!important;
+ left:auto!important;
+ transform:translateY(-50%)!important;
+ display:flex!important;
+ flex-direction:column!important;
+ align-items:center!important;
+ justify-content:center!important;
+ gap:4px!important;
+ width:66px!important;
+ height:72px!important;
+ min-width:66px!important;
+ padding:8px 5px!important;
+ border:1px solid rgba(100,225,255,.85)!important;
+ border-radius:22px!important;
+ color:#fff!important;
+ background:linear-gradient(155deg,rgba(18,45,100,.97),rgba(34,13,79,.97))!important;
+ box-shadow:0 0 0 1px rgba(95,224,255,.2),0 0 20px rgba(0,190,255,.55),0 8px 28px rgba(0,0,0,.45)!important;
+ cursor:pointer!important;
+ animation:liveFloatBob 3.2s ease-in-out infinite,liveFloatGlow 2s ease-in-out infinite!important;
+}
+.live-voice-float::before,.live-voice-float::after{
+ content:"";
+ position:absolute;
+ inset:-7px;
+ border:1px solid rgba(68,219,255,.65);
+ border-radius:27px;
+ pointer-events:none;
+ animation:liveFloatPulse 2.4s ease-out infinite;
+}
+.live-voice-float::after{animation-delay:1.2s}
+.live-float-icon{width:31px;height:31px;display:grid;place-items:center;animation:liveFloatSpark 2.8s linear infinite}
+.live-float-icon svg{width:29px;height:29px;fill:#8cf4ff;filter:drop-shadow(0 0 7px #00cfff)}
+.live-float-label{font-size:10px;font-weight:850;letter-spacing:1.6px;color:#dffbff;text-shadow:0 0 8px #00cfff}
+.live-voice-float:hover{filter:brightness(1.2);box-shadow:0 0 28px rgba(0,220,255,.8),0 8px 28px rgba(0,0,0,.5)!important}
+.live-voice-float:focus-visible{outline:3px solid #fff;outline-offset:5px}
+@keyframes liveFloatBob{0%,100%{margin-top:0}50%{margin-top:-9px}}
+@keyframes liveFloatGlow{0%,100%{box-shadow:0 0 0 1px rgba(95,224,255,.2),0 0 15px rgba(0,190,255,.4),0 8px 28px rgba(0,0,0,.45)}50%{box-shadow:0 0 0 2px rgba(95,224,255,.35),0 0 29px rgba(0,220,255,.85),0 8px 28px rgba(0,0,0,.45)}}
+@keyframes liveFloatPulse{0%{transform:scale(.88);opacity:.8}100%{transform:scale(1.32);opacity:0}}
+@keyframes liveFloatSpark{0%,100%{transform:rotate(0) scale(1)}50%{transform:rotate(16deg) scale(1.12)}}
+@media(max-width:700px){
+ .live-voice-float{right:12px!important;width:59px!important;height:66px!important;min-width:59px!important;border-radius:19px!important}
+ .live-float-icon{width:27px;height:27px}.live-float-icon svg{width:26px;height:26px}
+}
+@media(prefers-reduced-motion:reduce){
+ .live-voice-float,.live-float-icon,.live-voice-float::before,.live-voice-float::after{animation:none!important}
+}

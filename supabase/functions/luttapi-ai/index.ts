@@ -73,6 +73,7 @@ const ratePolicies: Record<string, { limit: number; windowMs: number }> = {
   // not credit counters; actual provider billing and quotas remain provider-managed.
   chat: { limit: 600, windowMs: 60_000 },
   "image-plan": { limit: 120, windowMs: 60_000 },
+  "video-plan": { limit: 20, windowMs: 60_000 },
   image: { limit: 30, windowMs: 15 * 60_000 },
   video: { limit: 4, windowMs: 60 * 60_000 },
   "video-status": { limit: 120, windowMs: 60_000 },
@@ -257,6 +258,69 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    if (body.action === "video-transcribe") {
+      const key = Deno.env.get("GEMINI_API_KEY");
+      if (!key) return response({ error: "Speech transcription requires GEMINI_API_KEY in Supabase Edge Function secrets." }, 503, origin);
+      const audio = body.audio && typeof body.audio === "object" ? body.audio as Record<string, unknown> : {};
+      const mime = audio.mime_type === "audio/wav" ? "audio/wav" : "";
+      const data = typeof audio.data === "string" ? audio.data : "";
+      if (!mime || !data || data.length > 4_800_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return response({ error: "Provide a valid mono WAV transcription input under 3.5 MB." }, 413, origin);
+      const language = typeof body.language === "string" ? body.language.slice(0, 60) : "Auto detect";
+      const prompt = "Transcribe this audio faithfully. Return ONLY valid SubRip SRT subtitles with sequential cue numbers, timestamps in HH:MM:SS,mmm format, and concise readable caption lines. Do not add explanations or markdown. Preserve the spoken language" + (language && language !== "Auto detect" ? " and transcribe in " + language : "") + ". Do not invent words. If speech is unclear, omit uncertain words rather than guessing.";
+      const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
+      const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data } }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 8192 } })
+      });
+      const result = await readJson(upstream);
+      if (!upstream.ok) return providerError("Gemini speech transcription", upstream.status, result, origin);
+      const srt = (result.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("").trim().replace(/^\x60{3}(?:srt|text)?\s*/i, "").replace(/\s*\x60{3}$/, "");
+      if (!srt || !srt.includes("-->")) return response({ error: "Gemini returned no usable timestamped subtitles." }, 502, origin);
+      return response({ srt, provider: "gemini", model }, 200, origin);
+    }
+    if (body.action === "video-translate") {
+      const key = Deno.env.get("GEMINI_API_KEY");
+      if (!key) return response({ error: "Caption translation requires GEMINI_API_KEY in Supabase Edge Function secrets." }, 503, origin);
+      const srt = typeof body.srt === "string" ? body.srt.slice(0, 60_000) : "";
+      const language = typeof body.language === "string" ? body.language.trim().slice(0, 60) : "";
+      if (!srt || !srt.includes("-->") || !language || language === "Auto detect") return response({ error: "Provide valid SRT captions and a target language." }, 400, origin);
+      const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
+      const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Translate only the subtitle text into " + language + ". Preserve every cue number and timestamp exactly, preserve the SRT structure, and return only valid SRT without markdown or explanation. Do not add or remove cues.\n\n" + srt }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 8192 } })
+      });
+      const result = await readJson(upstream);
+      if (!upstream.ok) return providerError("Gemini caption translation", upstream.status, result, origin);
+      const translated = (result.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("").trim().replace(/^\x60{3}(?:srt|text)?\s*/i, "").replace(/\s*\x60{3}$/, "");
+      if (!translated || !translated.includes("-->")) return response({ error: "Gemini returned no usable translated SRT captions." }, 502, origin);
+      return response({ srt: translated, provider: "gemini", model, language }, 200, origin);
+    }
+    if (body.action === "video-plan") {
+      const key = Deno.env.get("GEMINI_API_KEY");
+      if (!key) return response({ error: "Video analysis requires GEMINI_API_KEY in Supabase Edge Function secrets." }, 503, origin);
+      const prompt = typeof body.prompt === "string" ? body.prompt.slice(0, 5000) : "";
+      const inventory = Array.isArray(body.inventory) ? body.inventory.slice(0, 160) : [];
+      const frames = Array.isArray(body.frames) ? body.frames.slice(0, 4) : [];
+      if (!frames.length) return response({ error: "No video keyframes were supplied for visual analysis." }, 400, origin);
+      const parts: any[] = [{ text: "Analyse these sampled frames from the user's source video and create a conservative edit plan. Do not invent content or edits. User's exact instructions and selected controls: " + prompt + "\nAsset inventory: " + JSON.stringify(inventory) + "\nReturn ONLY JSON with keys trim_start, trim_end, speed, reverse, mute, volume, brightness, contrast, saturation, grayscale, blur, rotate, fade_in, fade_out, unsupported. Defaults: 0,null,1,false,false,1,0,1,1,false,0,0,0,0. Numeric safe ranges: speed .25-4, volume 0-3, brightness -1..1, contrast .5..2, saturation 0..3, blur 0..20, fade durations 0..10. Use timestamps only if explicitly requested. Any requested edit outside this schema must be listed in unsupported, never approximated. Do not add transitions, titles, subtitles, music, overlays or extra polish unless explicitly requested. The requested output duration is a maximum cap; never fabricate footage." }];
+      for (const frame of frames) {
+        const mime = frame && (frame.mime_type === "image/jpeg" || frame.mime_type === "image/png") ? frame.mime_type : "image/jpeg";
+        const data = typeof frame?.data === "string" ? frame.data : "";
+        if (!data || data.length > 360000) return response({ error: "Invalid or oversized video analysis frame." }, 413, origin);
+        if (typeof frame?.label === "string") parts.push({ text: "Visual reference: " + frame.label.slice(0, 240) });
+        parts.push({ inline_data: { mime_type: mime, data } });
+      }
+      const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
+      const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 1800 } })
+      });
+      const data = await readJson(upstream);
+      if (!upstream.ok) return providerError("Gemini video analysis", upstream.status, data, origin);
+      const text = (data.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("");
+      if (!text) return response({ error: "Gemini returned no video edit plan." }, 502, origin);
+      return response({ text, provider: "gemini", model, frames_analysed: frames.length }, 200, origin);
+    }
     if (body.action === "chat") {
       if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 100) return response({ error: "Provide 1–100 chat messages." }, 400, origin);
       // Validate the full request, then retain the latest 39 conversational turns plus

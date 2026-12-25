@@ -15,7 +15,7 @@ const checks = [
   ["Image generation uses free hosted renderer", edge.includes("classicFreeImage(prompt") && edge.includes("FREE_IMAGE_PROVIDER_UNAVAILABLE") && app.includes('provider:"free"')],
   ["Free image endpoint rate limited to one request per 45 seconds per IP", edge.includes("image: { limit: 1, windowMs: 45_000 }") && edge.includes("one image per 45 seconds per IP")],
   ["Hosted video generation explicitly unavailable on free tier", edge.includes("VIDEO_GENERATION_NOT_AVAILABLE_ON_FREE_TIER") && html.includes("Not available on free tier")],
-  ["Paid music fingerprint provider is not called", edge.includes("MUSIC_RECOGNITION_NOT_AVAILABLE_ON_FREE_TIER") && !edge.includes("https://api.audd.io/")],
+  ["Free Gemini audio analysis replaces paid music fingerprint provider", edge.includes("GEMINI_API_KEY") && edge.includes("gemini-2.5-flash") && edge.includes("audio analysis") && !edge.includes("https://api.audd.io/")],
   ["UI exposes ChatGPT, Gemini and Groq provider choices", html.includes('data-provider="openai"') && html.includes('data-provider="gemini"') && html.includes('data-provider="groq"') && !html.includes('data-provider="anthropic"')],
   ["Settings disclose ChatGPT API key, separate billing and free-tier limits", html.includes("OPENAI_API_KEY") && html.includes("billed separately") && html.includes("quotas are shared")],
   ["Guest mode passes chat send-session guard", app.includes('if(isGuest)return {id:"local-guest",is_anonymous:true}')],

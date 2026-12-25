@@ -520,7 +520,7 @@ Deno.serve(async (req: Request) => {
         if (!key) return response({ error: "OpenAI is not configured. Add OPENAI_API_KEY to Supabase Edge Function secrets." }, 503, origin);
         const model = "gpt-6.3-astra";
         const instructions = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
-        const input = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
+        const input = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: Array.isArray(m.attachments) && m.attachments.length ? openAIContent(m) : m.content }));
         const upstream = await providerRequest("https://api.openai.com/v1/responses", {
           method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
           body: JSON.stringify({ model, instructions, input, max_output_tokens: 4096, reasoning: { effort: "medium" } })
@@ -567,7 +567,7 @@ Deno.serve(async (req: Request) => {
       if (provider === "gemini") {
         const key = Deno.env.get("GEMINI_API_KEY");
         if (!key) return response({ error: "Gemini is not configured. Add GEMINI_API_KEY to Supabase Edge Function secrets." }, 503, origin);
-        const contents = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
+        const contents = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: geminiParts(m) }));
         const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
         if (!contents.length) return response({ error: "Gemini needs at least one user message." }, 400, origin);
         const geminiModel = "gemini-3.5-flash-lite";

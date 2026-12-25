@@ -6,7 +6,7 @@ const html = fs.readFileSync("index.html", "utf8");
 const checks = [
   ["Auto chat routes only through free-tier Groq and Gemini", edge.includes('const order = ["groq", "gemini"]')],
   ["Groq production model is GPT-OSS 120B", edge.includes('"openai/gpt-oss-120b"')],
-  ["Gemini uses Flash Lite model", edge.includes("gemini-3.5-flash-lite")],
+  ["Gemini uses Flash Lite model without paid/custom model override", edge.includes("gemini-3.5-flash-lite") && !edge.includes('Deno.env.get("GEMINI_MODEL")')],
   ["Paid OpenAI and Anthropic are excluded from health and auto routing", edge.includes("openai: false") && edge.includes("anthropic: false")],
   ["Image generation uses only the free hosted renderer", edge.includes("classicFreeImage(prompt") && edge.includes("FREE_IMAGE_PROVIDER_UNAVAILABLE")],
   ["Free image endpoint rate is limited to one request per 45 seconds per IP", edge.includes("image: { limit: 1, windowMs: 45_000 }") && edge.includes("one image per 45 seconds per IP")],

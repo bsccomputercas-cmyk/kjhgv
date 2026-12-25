@@ -503,8 +503,29 @@ if(which==="app")task="You are a senior application engineer. Create a complete 
  const hint=document.createElement("p");hint.textContent="Switch between generated source code and the website running in this preview. The preview is local to this browser and is not published.";hint.style.cssText="font-size:12px;opacity:.75;margin:0 0 10px";
  const codeView=document.createElement("pre");codeView.style.cssText="display:none;max-height:520px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border-radius:10px;background:#090d16;color:#e5e7eb;font-size:12px";
  const preview=document.createElement("iframe");preview.title="Live preview of the website created by Luttapi AI";preview.setAttribute("sandbox","allow-scripts allow-forms");preview.style.cssText="display:block;width:100%;height:560px;border:1px solid #394158;border-radius:10px;background:white";
- const htmlSource=htmlBlock?htmlBlock[2]:blocks.find(match=>/(^|\/)preview\.html?$/i.test(match[1].trim()))?.[2]||blocks.find(match=>/(^|\/)index\.html?$/i.test(match[1].trim()))?.[2]||"";
- const codeText=blocks.map(match=>"FILE: "+match[1].trim()+"\n"+match[2]).join("\n\n");
+ let htmlSource=htmlBlock?htmlBlock[2]:blocks.find(match=>/(^|\\/)preview\\.html?$/i.test(match[1].trim()))?.[2]||blocks.find(match=>/(^|\\/)index\\.html?$/i.test(match[1].trim()))?.[2]||"";
+ // Framework-only projects still need a browser-ready preview. Ask the configured AI router
+ // to compile the generated source into a faithful, self-contained HTML preview instead of
+ // showing a permanent "preview not ready" placeholder.
+ if(which==="website"&&!htmlSource){
+  try{
+   $("toolStatus").textContent="Preparing a browser-ready live preview from the generated project…";
+   const sourceForPreview=blocks.map(match=>"FILE: "+match[1].trim()+"\\n"+match[2]).join("\\n\\n").slice(0,52000)||latest.content.slice(0,52000);
+   const previewResult=await askAuto([{role:"user",content:"Create a faithful, runnable, single-file HTML preview of this website project. Reproduce its actual page layout, visual design, colors, typography, content and visible interactions as closely as possible. Inline all CSS and JavaScript. Do not use imports, build tools, React, JSX, TypeScript, or local files. Use data URLs or CSS placeholders for unavailable local assets. Return ONLY complete HTML beginning with <!doctype html> or <html>, with no Markdown fences or explanations.\\n\\nPROJECT SOURCE:\\n"+sourceForPreview}],"Create standalone HTML preview");
+   let candidate=previewResult.text||"";
+   const fenced=candidate.match(/```(?:html)?\\s*([\\s\\S]*?)```/i);
+   if(fenced)candidate=fenced[1];
+   const start=candidate.search(/<!doctype\\s+html|<html[\\s>]/i);
+   if(start>=0)candidate=candidate.slice(start);
+   if(/<html[\\s>]/i.test(candidate)&&/<\\/html>/i.test(candidate)){
+    htmlSource=candidate.trim();
+    blocks.push(["","preview.html",htmlSource]);
+    websiteProjectSource=latest.content+"\\n\\nFILE: preview.html\\n```html\\n"+htmlSource+"\\n```";
+    localStorage.setItem("luttapi_website_project_source",websiteProjectSource);
+   }
+  }catch(previewError){console.warn("Standalone preview generation failed:",previewError)}
+ }
+ const codeText=blocks.map(match=>"FILE: "+match[1].trim()+"\\n"+match[2]).join("\\n\\n");
  codeView.textContent=codeText||latest.content;
  if(htmlSource)preview.srcdoc=htmlSource;else{preview.srcdoc="<!doctype html><html><body style='font:16px system-ui;padding:32px;color:#222'><h1>Website preview is not ready</h1><p>Luttapi generated project files, but no standalone HTML entry page was found. Open the Code tab to inspect the project. For React, Next.js or other framework projects, run the included project locally or publish it to preview the complete app.</p></body></html>"}
  const showCode=()=>{codeView.style.display="block";preview.style.display="none";codeTab.className="primary";previewTab.className="secondary"};

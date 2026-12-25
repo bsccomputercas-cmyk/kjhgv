@@ -363,3 +363,39 @@
 .welcome-mark{width:32px!important;height:32px!important;margin:0 auto 16px!important;border-radius:11px!important;box-shadow:none!important}
 .auth-logo{width:32px!important;height:32px!important;flex:0 0 32px!important;border-radius:10px!important}
 .brand .logo img,.welcome-mark img,.auth-logo img,.live-voice-header img{object-fit:contain!important;background:transparent!important;mix-blend-mode:screen!important}
+
+/* Use all available dock width evenly: nine tools, nine columns, no empty slot. */
+.bottom-nav{
+ box-sizing:border-box!important;
+ display:grid!important;
+ grid-template-columns:repeat(9,minmax(0,1fr))!important;
+ grid-auto-flow:row!important;
+ grid-auto-columns:unset!important;
+ width:100%!important;
+ max-width:900px!important;
+ margin-left:auto!important;
+ margin-right:auto!important;
+ justify-content:stretch!important;
+ justify-items:stretch!important;
+ column-gap:clamp(3px,1vw,10px)!important;
+}
+.bottom-nav .nav-tool{
+ box-sizing:border-box!important;
+ width:100%!important;
+ min-width:0!important;
+ justify-self:stretch!important;
+ display:grid!important;
+ place-items:center!important;
+}
+@media(max-width:700px){
+ .bottom-nav{
+  width:100%!important;
+  max-width:100%!important;
+  grid-template-columns:repeat(9,minmax(0,1fr))!important;
+  grid-auto-flow:row!important;
+  column-gap:2px!important;
+  padding-left:8px!important;
+  padding-right:8px!important;
+ }
+ .bottom-nav .nav-tool{width:100%!important;min-width:0!important}
+}

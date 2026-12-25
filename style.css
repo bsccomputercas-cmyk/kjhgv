@@ -225,3 +225,5 @@
 .live-dance-stage[hidden]{display:none!important}
 .live-voice-panel .dance-card{margin-top:8px}
 @media(max-width:600px){.dance-card{padding:10px}.dance-controls{align-items:stretch}.dance-download{width:100%}.dance-audio-label{width:100%;justify-content:space-between}.dance-audio-input{max-width:60%}}
+
+.dance-reference-video{display:block;width:100%;max-width:480px;aspect-ratio:16/9;border:1px solid #405075;border-radius:10px;background:#070b17}

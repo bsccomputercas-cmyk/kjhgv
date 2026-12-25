@@ -106,7 +106,7 @@ function configured() {
   // Auto mode is intentionally restricted to providers with a no-cost developer tier.
   // Paid-only credentials are not used by this deployment.
   return {
-    openai: false,
+    openai: Boolean(Deno.env.get("OPENAI_API_KEY")),
     anthropic: false,
     gemini: Boolean(Deno.env.get("GEMINI_API_KEY")),
     groq: Boolean(Deno.env.get("GROQ_API_KEY"))
@@ -155,7 +155,7 @@ async function testProvider(name: "openai" | "anthropic" | "gemini" | "groq") {
         upstream = await providerRequest("https://api.openai.com/v1/responses", {
           method: "POST",
           headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: "gpt-6.2-sol", input: "Reply with exactly: OK", max_output_tokens: 16, reasoning: { effort: "low" } })
+          body: JSON.stringify({ model: "gpt-6.3-astra", input: "Reply with exactly: OK", max_output_tokens: 16, reasoning: { effort: "low" } })
         });
       }
     } else if (name === "anthropic") {
@@ -193,7 +193,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET") {
     if (new URL(req.url).searchParams.get("action") === "health") {
       const providers = configured();
-      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
+      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
     }
     return response({ error: "Use ?action=health for status, or POST for AI requests." }, 405, origin);
   }
@@ -373,7 +373,7 @@ Deno.serve(async (req: Request) => {
       // Always fall back automatically unless a caller explicitly requests a
       // strict provider pin. A UI label or stale provider value must not break Auto.
       const provider = body.strict_provider === true &&
-        ["gemini", "groq"].includes(normalizedProvider)
+        ["openai", "gemini", "groq"].includes(normalizedProvider)
           ? normalizedProvider
           : "auto";
       const keys = configured();
@@ -401,7 +401,7 @@ Deno.serve(async (req: Request) => {
                 const input = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
                 upstream = await providerRequest("https://api.openai.com/v1/responses", {
                   method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-                  body: JSON.stringify({ model: "gpt-6.2-sol", instructions, input, max_output_tokens: 6144, reasoning: { effort: "medium" } })
+                  body: JSON.stringify({ model: "gpt-6.3-astra", instructions, input, max_output_tokens: 6144, reasoning: { effort: "medium" } })
                 });
               } else if (name === "anthropic") {
                 const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
@@ -467,7 +467,7 @@ Deno.serve(async (req: Request) => {
       if (provider === "openai") {
         const key = Deno.env.get("OPENAI_API_KEY");
         if (!key) return response({ error: "OpenAI is not configured. Add OPENAI_API_KEY to Supabase Edge Function secrets." }, 503, origin);
-        const model = "gpt-6.2-sol";
+        const model = "gpt-6.3-astra";
         const instructions = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n") || "You are Luttapi Auto.";
         const input = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
         const upstream = await providerRequest("https://api.openai.com/v1/responses", {
@@ -550,7 +550,7 @@ Deno.serve(async (req: Request) => {
         if (key && imageProvider === "openai") {
           const upstream = await providerRequest("https://api.openai.com/v1/chat/completions", {
             method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-            body: JSON.stringify({ model: "gpt-6.2-sol", messages: [{ role: "system", content: "Return valid JSON only. No markdown fences." }, { role: "user", content: instruction }], max_completion_tokens: 1800, response_format: { type: "json_object" } })
+            body: JSON.stringify({ model: "gpt-6.3-astra", messages: [{ role: "system", content: "Return valid JSON only. No markdown fences." }, { role: "user", content: instruction }], max_completion_tokens: 1800, response_format: { type: "json_object" } })
           });
           const data = await readJson(upstream);
           if (upstream.ok) raw = data.choices?.[0]?.message?.content || "";

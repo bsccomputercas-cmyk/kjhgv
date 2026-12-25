@@ -1,7 +1,7 @@
 project_id = "hotzfkmcroixungrlvjg"
 
 [functions.luttapi-ai]
-verify_jwt = false
+verify_jwt = true
 
 [functions.luttapi-research]
 verify_jwt = true

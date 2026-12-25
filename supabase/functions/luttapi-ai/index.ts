@@ -5,6 +5,7 @@ const supabaseAdmin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("
 
 const allowedOrigins = new Set([
   "https://bsccomputercas-cmyk.github.io",
+  "https://luttapi-ai.onrender.com",
   "http://localhost:5173",
   "http://127.0.0.1:5500"
 ]);

@@ -266,8 +266,8 @@ Deno.serve(async (req: Request) => {
         if (!m || !["user", "assistant", "system"].includes(String(m.role)) || typeof m.content !== "string") return response({ error: "Invalid message format." }, 400, origin);
       }
       const incoming = body.messages as Record<string, unknown>[];
-      const systemMessages = incoming.filter((m) => m.role === "system").slice(0, 1);
-      const conversationMessages = incoming.filter((m) => m.role !== "system").slice(-39);
+      const systemMessages = incoming.filter((m) => m.role === "system").slice(0, 2);
+      const conversationMessages = incoming.filter((m) => m.role !== "system").slice(-38);
       const selectedMessages = [...systemMessages, ...conversationMessages];
       const messages: { role: string; content: string }[] = [];
       for (const raw of selectedMessages) {

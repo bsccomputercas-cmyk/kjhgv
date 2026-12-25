@@ -39,7 +39,7 @@ async function classicFreeImage(prompt: string, aspectRatio: string) {
   }
   const bytes = new Uint8Array(await upstream.arrayBuffer());
   if (!bytes.length) throw new Error("Free image endpoint returned an empty image.");
-  return { image: bytesToBase64(bytes), mime_type: mime, provider: "Pollinations Classic", model: "sana", auto_fallback: true, quality_note: "Free classic endpoint; 768px maximum and provider-side per-IP throttling applies." };
+  return { image: bytesToBase64(bytes), mime_type: mime, provider: "Pollinations Classic", model: "sana", auto_fallback: true, quality_note: "Free classic endpoint; 768px maximum and one image per 45 seconds per IP." };
 }
 
 async function downloadGeminiVideo(uri: string, key: string) {
@@ -76,7 +76,7 @@ const ratePolicies: Record<string, { limit: number; windowMs: number }> = {
   chat: { limit: 600, windowMs: 60_000 },
   "image-plan": { limit: 120, windowMs: 60_000 },
   "video-plan": { limit: 20, windowMs: 60_000 },
-  image: { limit: 30, windowMs: 15 * 60_000 },
+  image: { limit: 1, windowMs: 45_000 },
   video: { limit: 4, windowMs: 60 * 60_000 },
   "video-status": { limit: 120, windowMs: 60_000 },
   "provider-test": { limit: 3, windowMs: 5 * 60_000 },

@@ -18,7 +18,10 @@ const checks = [
   ["explicit output duration bounds", app.includes("seconds<1||seconds>3600")],
   ["downloadable split clips archive", app.includes("luttapi-split-clips.zip")],
   ["subtitle export", app.includes("luttapi-subtitles.srt")],
-  ["service-worker cache version is refreshed", sw.includes("luttapi-video-studio-v2-20261225")],
+  ["service-worker cache version is refreshed", sw.includes("luttapi-media-v1-20261225")],
+  ["live song recognition UI", html.includes('id="identifySongBtn"') && app.includes("async function identifyLiveSong()")],
+  ["song recognition request", app.includes('action:"music-recognize"')],
+  ["media discovery and direct audio/video preview", app.includes("function renderMediaWidget") && app.includes("justwatch.com/in/search") && app.includes('document.createElement(audio?"audio":"video")')],
   ["original project archive remains unmodified", html.includes("Your original ZIP is preserved.")]
 ];
 let failed = 0;

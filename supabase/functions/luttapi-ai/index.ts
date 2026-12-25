@@ -314,7 +314,7 @@ Deno.serve(async (req: Request) => {
         if (typeof frame?.label === "string") parts.push({ text: "Visual reference: " + frame.label.slice(0, 240) });
         parts.push({ inline_data: { mime_type: mime, data } });
       }
-      const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
+      const model = "gemini-3.5-flash-lite";
       const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 1800 } })
@@ -415,7 +415,7 @@ Deno.serve(async (req: Request) => {
                 const contents = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
                 const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
                 if (!contents.length) { failures.push({ provider: name, message: "No user message" }); break; }
-                const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
+                const model = "gemini-3.5-flash-lite";
                 const makeGeminiRequest = (modelName: string) => providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent", {
                   method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
                   body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents, generationConfig: { maxOutputTokens: 6144 } })
@@ -518,7 +518,7 @@ Deno.serve(async (req: Request) => {
         const contents = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
         const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
         if (!contents.length) return response({ error: "Gemini needs at least one user message." }, 400, origin);
-        const geminiModel = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
+        const geminiModel = "gemini-3.5-flash-lite";
         const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(geminiModel) + ":generateContent", {
           method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
           body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents, generationConfig: { maxOutputTokens: 4096 } })

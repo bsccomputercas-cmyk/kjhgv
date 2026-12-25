@@ -69,6 +69,8 @@ async function downloadGeminiVideo(uri: string, key: string) {
 // production-wide enforcement should use a shared store (e.g. Supabase/Redis).
 const requestWindows = new Map<string, number[]>();
 const ratePolicies: Record<string, { limit: number; windowMs: number }> = {
+  "media-search": { limit: 60, windowMs: 60_000 },
+  "music-recognize": { limit: 10, windowMs: 60_000 },
   // Generous per-IP safeguards for a public guest app. These are abuse controls,
   // not credit counters; actual provider billing and quotas remain provider-managed.
   chat: { limit: 600, windowMs: 60_000 },
@@ -189,7 +191,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET") {
     if (new URL(req.url).searchParams.get("action") === "health") {
       const providers = configured();
-      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: Object.values(providers).some(Boolean), image: providers.gemini || providers.openai, videoRendering: providers.gemini, browserVoice: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
+      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: Object.values(providers).some(Boolean), image: providers.gemini || providers.openai, videoRendering: providers.gemini, browserVoice: true, musicRecognition: Boolean(Deno.env.get("AUDD_API_TOKEN")), mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
     }
     return response({ error: "Use ?action=health for status, or POST for AI requests." }, 405, origin);
   }
@@ -321,6 +323,33 @@ Deno.serve(async (req: Request) => {
       if (!text) return response({ error: "Gemini returned no video edit plan." }, 502, origin);
       return response({ text, provider: "gemini", model, frames_analysed: frames.length }, 200, origin);
     }
+    if (body.action === "media-search") {
+      const kind = body.kind === "movie" ? "movie" : body.kind === "song" ? "song" : "";
+      const query = typeof body.query === "string" ? body.query.trim().slice(0, 100) : "";
+      if (!kind || query.length < 2) return response({ error: "Choose a movie or song and provide its title." }, 400, origin);
+      const country = typeof body.country === "string" && /^[A-Z]{2}$/.test(body.country) ? body.country : "IN";
+      const upstream = await providerRequest("https://itunes.apple.com/search?term=" + encodeURIComponent(query) + "&entity=" + (kind === "movie" ? "movie" : "song") + "&country=" + country + "&limit=8", { method: "GET", headers: { "Accept": "application/json" } });
+      const data = await readJson(upstream);
+      if (!upstream.ok) return response({ error: "The public media catalogue search is temporarily unavailable." }, 502, origin);
+      const results = (Array.isArray(data.results) ? data.results : []).slice(0, 8).map((item: any) => ({ title: String(item.trackName || item.collectionName || item.artistName || "Untitled").slice(0, 180), artist: String(item.artistName || item.director || "").slice(0, 120), artwork: typeof item.artworkUrl100 === "string" ? item.artworkUrl100 : "", preview_url: typeof item.previewUrl === "string" ? item.previewUrl : "", store_url: typeof item.trackViewUrl === "string" ? item.trackViewUrl : "", release_date: typeof item.releaseDate === "string" ? item.releaseDate.slice(0, 10) : "" }));
+      return response({ kind, query, country, results, note: kind === "movie" ? "Check streaming availability with the linked JustWatch page. Store listings do not imply a free full-movie download." : "Previews are short samples; full tracks require an authorised purchase or streaming service." }, 200, origin);
+    }
+
+    if (body.action === "music-recognize") {
+      const token = Deno.env.get("AUDD_API_TOKEN");
+      if (!token) return response({ error: "Live song recognition is ready in Luttapi, but its recognition provider is not connected yet. Add AUDD_API_TOKEN in Supabase Edge Function secrets to enable worldwide catalogue matching." }, 503, origin);
+      const audio = body.audio && typeof body.audio === "object" ? body.audio as Record<string, unknown> : {};
+      const encoded = typeof audio.data === "string" ? audio.data : "";
+      if (!encoded || encoded.length > 5_600_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return response({ error: "Provide a recorded audio sample under 4 MB." }, 413, origin);
+      let bytes: Uint8Array;
+      try { bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)); } catch { return response({ error: "The audio sample encoding is invalid." }, 400, origin); }
+      if (!bytes.length || bytes.length > 4 * 1024 * 1024) return response({ error: "The audio sample is empty or exceeds 4 MB." }, 413, origin);
+      const form = new FormData(); form.append("api_token", token); form.append("return", "spotify,apple_music"); form.append("file", new Blob([bytes], { type: "audio/wav" }), "luttapi-live-sample.wav");
+      const upstream = await providerRequest("https://api.audd.io/", { method: "POST", body: form }); const data = await readJson(upstream);
+      if (!upstream.ok || data.status === "error") return response({ error: String(data.error?.error_message || data.error?.message || "Music recognition provider rejected the audio sample.").slice(0, 350) }, upstream.ok ? 502 : upstream.status, origin);
+      return response({ result: data.result || null, provider: "AudD", matched: Boolean(data.result?.title) }, 200, origin);
+    }
+
     if (body.action === "chat") {
       if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 100) return response({ error: "Provide 1–100 chat messages." }, 400, origin);
       // Validate the full request, then retain the latest 39 conversational turns plus
@@ -729,7 +758,7 @@ Deno.serve(async (req: Request) => {
       }
       return response({ status: data.status || "in_progress", video: null, video_uri: null, mime_type: "video/mp4", error: providerFailure }, 200, origin);
     }
-    return response({ error: "Unsupported action. Use health, chat, image, video, or video-status." }, 400, origin);
+    return response({ error: "Unsupported action. Use health, chat, image, video, video-status, media-search, or music-recognize." }, 400, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown server error";
     const isTimeout = message.includes("aborted") || message.includes("AbortError");

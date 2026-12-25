@@ -103,9 +103,11 @@ function guestRateLimit(req: Request, action: string) {
 }
 
 function configured() {
+  // Auto mode is intentionally restricted to providers with a no-cost developer tier.
+  // Paid-only credentials are not used by this deployment.
   return {
-    openai: Boolean(Deno.env.get("OPENAI_API_KEY")),
-    anthropic: Boolean(Deno.env.get("ANTHROPIC_API_KEY")),
+    openai: false,
+    anthropic: false,
     gemini: Boolean(Deno.env.get("GEMINI_API_KEY")),
     groq: Boolean(Deno.env.get("GROQ_API_KEY"))
   };
@@ -136,7 +138,7 @@ function extractOpenAIText(data: any) {
     .filter((part: any) => part.type === "output_text" && typeof part.text === "string")
     .map((part: any) => part.text).join("\n").trim();
 }
-async function testProvider(name: "openai" | "anthropic" | "gemini" | "groq") {
+async function testProvider(name: "gemini" | "groq") {
   const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : name === "groq" ? "GROQ_API_KEY" : "GEMINI_API_KEY";
   const key = Deno.env.get(keyName);
   if (!key) return { provider: name, configured: false, ok: false, error: "API key is not configured in server secrets." };
@@ -163,7 +165,7 @@ async function testProvider(name: "openai" | "anthropic" | "gemini" | "groq") {
         body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 256, messages: [{ role: "user", content: "Reply with exactly: OK" }] })
       });
     } else {
-      upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+      upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Reply with exactly: OK" }] }], generationConfig: { maxOutputTokens: 16 } })
@@ -191,7 +193,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET") {
     if (new URL(req.url).searchParams.get("action") === "health") {
       const providers = configured();
-      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: Object.values(providers).some(Boolean), image: providers.gemini || providers.openai, videoRendering: providers.gemini, browserVoice: true, musicRecognition: Boolean(Deno.env.get("AUDD_API_TOKEN")), mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
+      return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
     }
     return response({ error: "Use ?action=health for status, or POST for AI requests." }, 405, origin);
   }
@@ -203,7 +205,7 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "health") {
     const providers = configured();
-    return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: Object.values(providers).some(Boolean), image: providers.gemini || providers.openai, videoRendering: providers.gemini, browserVoice: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
+    return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
   }
 
   const limited = guestRateLimit(req, String(body.action || ""));
@@ -255,7 +257,7 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "provider-test") {
     const tests = [];
-    for (const name of ["openai", "anthropic", "gemini", "groq"] as const) tests.push(await testProvider(name));
+    for (const name of ["groq", "gemini"] as const) tests.push(await testProvider(name));
     return response({ ok: tests.some((test) => test.ok), tests }, 200, origin);
   }
 
@@ -269,7 +271,7 @@ Deno.serve(async (req: Request) => {
       if (!mime || !data || data.length > 4_800_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return response({ error: "Provide a valid mono WAV transcription input under 3.5 MB." }, 413, origin);
       const language = typeof body.language === "string" ? body.language.slice(0, 60) : "Auto detect";
       const prompt = "Transcribe this audio faithfully. Return ONLY valid SubRip SRT subtitles with sequential cue numbers, timestamps in HH:MM:SS,mmm format, and concise readable caption lines. Do not add explanations or markdown. Preserve the spoken language" + (language && language !== "Auto detect" ? " and transcribe in " + language : "") + ". Do not invent words. If speech is unclear, omit uncertain words rather than guessing.";
-      const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
+      const model = "gemini-3.5-flash-lite";
       const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data } }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 8192 } })
@@ -336,18 +338,10 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === "music-recognize") {
-      const token = Deno.env.get("AUDD_API_TOKEN");
-      if (!token) return response({ error: "Live song recognition is ready in Luttapi, but its recognition provider is not connected yet. Add AUDD_API_TOKEN in Supabase Edge Function secrets to enable worldwide catalogue matching." }, 503, origin);
-      const audio = body.audio && typeof body.audio === "object" ? body.audio as Record<string, unknown> : {};
-      const encoded = typeof audio.data === "string" ? audio.data : "";
-      if (!encoded || encoded.length > 5_600_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return response({ error: "Provide a recorded audio sample under 4 MB." }, 413, origin);
-      let bytes: Uint8Array;
-      try { bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)); } catch { return response({ error: "The audio sample encoding is invalid." }, 400, origin); }
-      if (!bytes.length || bytes.length > 4 * 1024 * 1024) return response({ error: "The audio sample is empty or exceeds 4 MB." }, 413, origin);
-      const form = new FormData(); form.append("api_token", token); form.append("return", "spotify,apple_music"); form.append("file", new Blob([bytes], { type: "audio/wav" }), "luttapi-live-sample.wav");
-      const upstream = await providerRequest("https://api.audd.io/", { method: "POST", body: form }); const data = await readJson(upstream);
-      if (!upstream.ok || data.status === "error") return response({ error: String(data.error?.error_message || data.error?.message || "Music recognition provider rejected the audio sample.").slice(0, 350) }, upstream.ok ? 502 : upstream.status, origin);
-      return response({ result: data.result || null, provider: "AudD", matched: Boolean(data.result?.title) }, 200, origin);
+      return response({
+        error: "Live song fingerprint recognition is not enabled in the free-only build. The available public music catalogue can search song titles, but matching a microphone recording requires a separately hosted recognition provider with its own quota or paid plan.",
+        code: "MUSIC_RECOGNITION_NOT_AVAILABLE_ON_FREE_TIER"
+      }, 503, origin);
     }
 
     if (body.action === "chat") {
@@ -379,7 +373,7 @@ Deno.serve(async (req: Request) => {
       // Always fall back automatically unless a caller explicitly requests a
       // strict provider pin. A UI label or stale provider value must not break Auto.
       const provider = body.strict_provider === true &&
-        ["openai", "anthropic", "gemini", "groq"].includes(normalizedProvider)
+        ["gemini", "groq"].includes(normalizedProvider)
           ? normalizedProvider
           : "auto";
       const keys = configured();
@@ -389,8 +383,7 @@ Deno.serve(async (req: Request) => {
       if (provider === "auto" || provider === "luttapi-auto") {
         const failures: { provider: string; status?: number; message: string }[] = [];
         // Prioritize the configured Groq key in Auto mode; billing/quota failures from other vendors should not block replies.
-        const preferred = ["openai", "gemini", "anthropic", "groq"].find((name) => keys[name as keyof typeof keys]) || "openai";
-        const order = [preferred, ...(["openai", "gemini", "anthropic", "groq"].filter((name) => name !== preferred))] as const;
+        const order = ["groq", "gemini"].filter((name) => keys[name as keyof typeof keys]) as ("groq" | "gemini")[];
         for (const name of order) {
           const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : name === "groq" ? "GROQ_API_KEY" : "GEMINI_API_KEY";
           const key = Deno.env.get(keyName);
@@ -431,12 +424,7 @@ Deno.serve(async (req: Request) => {
                 // Separate model-level quota fallback: a daily cap on the primary model
                 // should not prevent trying Google's lightweight free-tier text model.
                 if (!upstream.ok && (upstream.status === 429 || upstream.status === 503 || upstream.status === 404)) {
-                  const fallbackModel = "gemini-3.5-flash-lite";
-                  const fallbackResponse = await makeGeminiRequest(fallbackModel);
-                  if (fallbackResponse.ok) {
-                    upstream = fallbackResponse;
-                    (body as any).__geminiFallbackModel = fallbackModel;
-                  }
+                  // Gemini quota/model failures fall through to Groq in the free-tier router.
                 }
               }
               const data = await readJson(upstream);
@@ -449,7 +437,7 @@ Deno.serve(async (req: Request) => {
                     ? (data.content || []).filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n")
                     : (data.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("\n");
                 const text = typeof answer === "string" ? answer : Array.isArray(answer) ? answer.map((part: any) => part.text || "").join("\n") : "";
-                if (text.trim()) return response({ text, provider: name, model: name === "gemini" ? ((body as any).__geminiFallbackModel || Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash") : undefined, auto_fallback: true }, 200, origin);
+                if (text.trim()) return response({ text, provider: name, model: name === "gemini" ? "gemini-3.5-flash-lite" : "openai/gpt-oss-120b", auto_fallback: true }, 200, origin);
                 failures.push({ provider: name, status: upstream.status, message: "Provider returned no text" });
                 break;
               }
@@ -602,161 +590,28 @@ Deno.serve(async (req: Request) => {
     if (body.action === "image") {
       const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 7000) : "";
       if (!prompt) return response({ error: "Enter an image prompt." }, 400, origin);
-
-      // Luttapi does not impose an app-level image-credit counter. Provider quotas,
-      // billing, safety policies and account limits still apply.
-      const preferred = body.provider === "openai" ? "openai" : body.provider === "gemini" ? "gemini" : "gemini";
-      const order = preferred === "gemini" ? ["gemini", "openai"] as const : ["openai", "gemini"] as const;
-      const failures: { provider: string; status?: number; reason: string; message?: string }[] = []
-
-      for (const name of order) {
-        const key = Deno.env.get(name === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY");
-        if (!key) {
-          failures.push({ provider: name, reason: "not_configured" });
-          continue;
-        }
-
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            let upstream: Response;
-            let model: string;
-            let data: any;
-
-            if (name === "openai") {
-              model = Deno.env.get("OPENAI_IMAGE_MODEL") || "gpt-image-2.6-flare";
-              upstream = await providerRequest("https://api.openai.com/v1/images/generations", {
-                method: "POST",
-                headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-                body: JSON.stringify({ model, prompt, size: body.aspect_ratio === "16:9" ? "1536x864" : body.aspect_ratio === "9:16" ? "864x1536" : "1024x1024", quality: body.quality === "ultra" || body.quality === "high" ? "high" : "medium", output_format: "png", n: 1 })
-              });
-              data = await readJson(upstream);
-              if (upstream.ok) {
-                const image = data.data?.[0]?.b64_json;
-                if (image) return response({ image, mime_type: "image/png", provider: name, model, auto_fallback: true }, 200, origin);
-                failures.push({ provider: name, status: upstream.status, reason: "no_image_returned" });
-                break;
-              }
-            } else {
-              // Use Google's Interactions API for Nano Banana image generation.
-              model = Deno.env.get("GEMINI_IMAGE_MODEL") || "gemini-3.1-flash-image";
-              upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/interactions", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-                body: JSON.stringify({
-                  model,
-                  input: prompt,
-                  response_format: {
-                    type: "image",
-                    mime_type: "image/png",
-                    aspect_ratio: ["1:1", "16:9", "9:16"].includes(String(body.aspect_ratio)) ? body.aspect_ratio : "1:1",
-                    image_size: body.quality === "high" || body.quality === "ultra" ? "2K" : "1K"
-                  }
-                })
-              });
-              data = await readJson(upstream);
-              if (upstream.ok) {
-                const image = data.output_image?.data || (data.steps || []).filter((step: any) => step.type === "model_output")
-                  .flatMap((step: any) => step.content || []).find((part: any) => part.type === "image" && part.data)?.data;
-                const imagePart = (data.steps || []).filter((step: any) => step.type === "model_output")
-                  .flatMap((step: any) => step.content || []).find((part: any) => part.type === "image" && part.data);
-                const mimeType = data.output_image?.mime_type || imagePart?.mime_type || "image/png";
-                if (image) return response({ image, mime_type: mimeType, provider: name, model, auto_fallback: true }, 200, origin);
-                failures.push({ provider: name, status: upstream.status, reason: "no_image_returned" });
-                break;
-              }
-            }
-
-            const status = upstream.status;
-            const detail = String(data?.error?.message || data?.message || "Provider rejected the image request").slice(0, 240);
-            failures.push({ provider: name, status, reason: status === 429 ? "quota_or_rate_limit" : status === 402 ? "billing_or_account" : status === 400 ? "invalid_request_or_model" : status === 401 || status === 403 ? "authentication_or_permission" : status >= 500 ? "temporary_unavailable" : "provider_error", message: detail });
-
-            // A second attempt is useful only for transient server/overload failures.
-            if (attempt === 0 && (status === 500 || status === 502 || status === 503 || status === 504)) {
-              await new Promise((resolve) => setTimeout(resolve, 800));
-              continue;
-            }
-            break;
-          } catch (error) {
-            failures.push({ provider: name, reason: "connection_failed", message: String(error instanceof Error ? error.message : "The provider request could not be completed.").slice(0, 240) });
-            if (attempt === 0) {
-              await new Promise((resolve) => setTimeout(resolve, 800));
-              continue;
-            }
-            break;
-          }
-        }
-      }
-
       try {
         const freeImage = await classicFreeImage(prompt, String(body.aspect_ratio || "1:1"));
         return response(freeImage, 200, origin);
-      } catch (fallbackError) {
-        failures.push({ provider: "Pollinations Classic", reason: "free_fallback_unavailable", message: String(fallbackError instanceof Error ? fallbackError.message : "Free fallback unavailable").slice(0, 200) });
+      } catch (error) {
+        return response({
+          error: "The free hosted image service is temporarily unavailable or rate-limited. No paid image API was called. Please retry later.",
+          code: "FREE_IMAGE_PROVIDER_UNAVAILABLE",
+          retryable: true,
+          provider_status: [{ provider: "Pollinations Classic", detail: String(error instanceof Error ? error.message : "Free image service unavailable").slice(0, 220) }]
+        }, 503, origin);
       }
-
-      return response({
-        error: "Image generation is temporarily unavailable. Luttapi Auto tried its configured image providers. Please try again later or check provider API billing and quotas.",
-        code: "IMAGE_PROVIDERS_UNAVAILABLE",
-        retryable: true,
-        provider_status: failures.map((item) => ({
-          provider: item.provider,
-          status: item.status,
-          reason: item.reason,
-          detail: String(item.message || item.reason).slice(0, 220)
-        }))
-      }, 503, origin);
     }
 
     if (body.action === "video") {
-      const key = Deno.env.get("GEMINI_API_KEY");
-      if (!key) return response({ error: "Gemini video generation is unavailable: GEMINI_API_KEY is not configured in Supabase Edge Function secrets." }, 503, origin);
-      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 2500) : "";
-      if (!prompt) return response({ error: "Enter a video prompt." }, 400, origin);
-      const model = Deno.env.get("GEMINI_VIDEO_MODEL") || "gemini-omni-1.2-flash";
-      const aspectRatio = body.aspect_ratio === "16:9" ? "16:9" : "9:16";
-      const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/interactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key, "Api-Revision": "2026-05-20" },
-        body: JSON.stringify({ model, input: prompt, background: true, store: true, stream: false, response_format: { type: "video", delivery: "inline", aspect_ratio: aspectRatio, duration: "8s", resolution: "720p" } })
-      });
-      const data = await readJson(upstream);
-      if (!upstream.ok) return providerError("Gemini video generation", upstream.status, data, origin);
-      const outputs = (data.steps || []).filter((s: any) => s.type === "model_output").flatMap((s: any) => s.content || []);
-      const video = data.output_video || outputs.find((p: any) => p.type === "video" && (p.data || p.uri));
-      if (video?.data) return response({ video: video.data, mime_type: video.mime_type || "video/mp4", status: "completed", provider: "gemini", model }, 200, origin);
-      if (video?.uri) {
-        const downloaded = await downloadGeminiVideo(video.uri, key);
-        return response({ ...downloaded, status: "completed", provider: "gemini", model }, 200, origin);
-      }
-      if (!data.id) return response({ error: "Gemini did not return video data or a generation task. Status: " + String(data.status || "unknown") }, 502, origin);
-      return response({ interaction_id: data.id, status: data.status || "in_progress", provider: "gemini", model }, 202, origin);
+      return response({
+        error: "Hosted video generation is not included in the free-only build because the available dependable video-generation API requires paid or trial-backed usage. The browser-based Video Editing Studio remains available for editing files you provide.",
+        code: "VIDEO_GENERATION_NOT_AVAILABLE_ON_FREE_TIER"
+      }, 503, origin);
     }
 
     if (body.action === "video-status") {
-      const key = Deno.env.get("GEMINI_API_KEY");
-      const id = typeof body.interaction_id === "string" ? body.interaction_id : "";
-      if (!key) return response({ error: "Gemini video generation is unavailable: GEMINI_API_KEY is not configured." }, 503, origin);
-      if (!/^v1_[A-Za-z0-9_-]+$/.test(id)) return response({ error: "Invalid video task ID." }, 400, origin);
-      const upstream = await providerRequest("https://generativelanguage.googleapis.com/v1beta/interactions/" + encodeURIComponent(id), {
-        method: "GET", headers: { "x-goog-api-key": key, "Api-Revision": "2026-05-20" }
-      });
-      const data = await readJson(upstream);
-      if (!upstream.ok) return providerError("Gemini video status", upstream.status, data, origin);
-      const outputs = (data.steps || []).filter((s: any) => s.type === "model_output").flatMap((s: any) => s.content || []);
-      const video = data.output_video || outputs.find((p: any) => p.type === "video" && (p.data || p.uri));
-      if (video?.data) return response({ status: data.status || "completed", video: video.data, mime_type: video.mime_type || "video/mp4", error: null }, 200, origin);
-      if (video?.uri) {
-        const downloaded = await downloadGeminiVideo(video.uri, key);
-        return response({ status: data.status || "completed", ...downloaded, error: null }, 200, origin);
-      }
-      const providerFailure = data.error?.message || data.errors?.[0]?.message || null;
-      if (data.status === "failed" || data.status === "cancelled") {
-        return response({ status: data.status, video: null, error: providerFailure || "Gemini video generation did not complete." }, 200, origin);
-      }
-      if (data.status === "completed") {
-        return response({ status: "completed", video: null, error: "Gemini marked the video complete but returned no downloadable video data." }, 200, origin);
-      }
-      return response({ status: data.status || "in_progress", video: null, video_uri: null, mime_type: "video/mp4", error: providerFailure }, 200, origin);
+      return response({ error: "Video generation tasks are unavailable in the free-only build.", code: "VIDEO_GENERATION_NOT_AVAILABLE_ON_FREE_TIER" }, 503, origin);
     }
     return response({ error: "Unsupported action. Use health, chat, image, video, video-status, media-search, or music-recognize." }, 400, origin);
   } catch (error) {

@@ -503,7 +503,7 @@ if(which==="app")task="You are a senior application engineer. Create a complete 
  const hint=document.createElement("p");hint.textContent="Switch between generated source code and the website running in this preview. The preview is local to this browser and is not published.";hint.style.cssText="font-size:12px;opacity:.75;margin:0 0 10px";
  const codeView=document.createElement("pre");codeView.style.cssText="display:none;max-height:520px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border-radius:10px;background:#090d16;color:#e5e7eb;font-size:12px";
  const preview=document.createElement("iframe");preview.title="Live preview of the website created by Luttapi AI";preview.setAttribute("sandbox","allow-scripts allow-forms");preview.style.cssText="display:block;width:100%;height:560px;border:1px solid #394158;border-radius:10px;background:white";
- let htmlSource=htmlBlock?htmlBlock[2]:blocks.find(match=>/(^|\\/)preview\\.html?$/i.test(match[1].trim()))?.[2]||blocks.find(match=>/(^|\\/)index\\.html?$/i.test(match[1].trim()))?.[2]||"";
+ let htmlSource=htmlBlock?htmlBlock[2]:blocks.find(match=>/(preview|index)\\.html?$/i.test(match[1].trim()))?.[2]||"";
  // Framework-only projects still need a browser-ready preview. Ask the configured AI router
  // to compile the generated source into a faithful, self-contained HTML preview instead of
  // showing a permanent "preview not ready" placeholder.

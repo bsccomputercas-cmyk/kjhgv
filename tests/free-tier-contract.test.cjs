@@ -9,6 +9,7 @@ const checks = [
   ["Gemini uses Flash Lite without paid/custom model override", edge.includes("gemini-3.5-flash-lite") && !edge.includes('Deno.env.get("GEMINI_MODEL")')],
   ["Auto mode stays on free-tier Groq and Gemini only", edge.includes('const order = ["groq", "gemini"]') && edge.includes("Auto mode is intentionally restricted")],
   ["ChatGPT is available only with a server-side OpenAI key", edge.includes('openai: Boolean(Deno.env.get("OPENAI_API_KEY"))') && edge.includes('if (!key) return response({ error: "OpenAI is not configured.')],
+  ["Health reports chat available when any supported provider is configured", edge.includes("features: { chat: providers.openai || providers.gemini || providers.groq")],
   ["ChatGPT uses the OpenAI Responses API", edge.includes("https://api.openai.com/v1/responses") && edge.includes('model: "gpt-6.3-astra"')],
   ["Strict provider routing explicitly supports ChatGPT", edge.includes('["openai", "gemini", "groq"].includes(normalizedProvider)')],
   ["Image generation uses free hosted renderer", edge.includes("classicFreeImage(prompt") && edge.includes("FREE_IMAGE_PROVIDER_UNAVAILABLE") && app.includes('provider:"free"')],

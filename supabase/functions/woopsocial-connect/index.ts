@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const APP_URL = "https://luttapi-ai.onrender.com/";
+const APP_URL = "https://bsccomputercas-cmyk.github.io/kjhgv/";
 const APP_ORIGIN = new URL(APP_URL).origin;
 const CALLBACK = SUPABASE_URL + "/functions/v1/woopsocial-connect?action=callback";
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {auth:{persistSession:false}});

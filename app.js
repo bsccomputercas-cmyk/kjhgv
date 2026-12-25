@@ -349,9 +349,10 @@ async function editUploadedVideo(){
  const prompt=$("videoEditPrompt").value.trim(),tools=[...document.querySelectorAll(".video-tool-options input:checked")].map(x=>x.value);
  const requested=prompt+" "+tools.join(" ");
  const startMatch=requested.match(/(?:trim|cut|remove|skip)\s+(?:the\s+)?(?:first\s+)?(\d+(?:\.\d+)?)\s*(?:seconds?|secs?)\s*(?:from\s+the\s+)?(?:beginning|start)?/i);
- const ffmpeg=await loadLuttapiFFmpeg();$("videoEditRun").disabled=true;
+ let ffmpeg; $("videoEditRun").disabled=true;
  let outputName="luttapi-edited-video.mp4";
  try{
+  ffmpeg=await loadLuttapiFFmpeg();
   const fetchFile=ffmpeg.__fetchFile;const ext=(videoAsset.path.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"");const inputName="source."+ext;
   const bytes=await videoAsset.entry.async("uint8array");await ffmpeg.writeFile(inputName,bytes);
   const args=["-i",inputName];const audioChoice=$("videoAudioFile").value;

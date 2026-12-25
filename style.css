@@ -334,3 +334,26 @@
 @media(prefers-reduced-motion:reduce){
  .live-voice-float,.live-float-icon,.live-voice-float::before,.live-voice-float::after{animation:none!important}
 }
+
+/* Compact animated Luttapi live launcher beside the AI label in the top bar. */
+.live-voice-header{
+ position:relative!important;display:inline-grid!important;place-items:center!important;
+ flex:0 0 34px!important;width:34px!important;height:34px!important;min-width:34px!important;
+ margin:0 7px 0 1px!important;padding:4px!important;overflow:visible!important;
+ border:1px solid rgba(130,190,255,.65)!important;border-radius:11px!important;
+ background:linear-gradient(145deg,#17284b,#291747)!important;
+ box-shadow:0 0 10px rgba(87,160,255,.28),inset 0 0 8px rgba(255,255,255,.08)!important;
+ cursor:pointer!important;animation:luttapiHeaderBreath 2.8s ease-in-out infinite!important;
+}
+.live-voice-header::before{
+ content:"";position:absolute;inset:-4px;border:1px solid rgba(111,204,255,.65);
+ border-radius:14px;pointer-events:none;animation:luttapiHeaderRing 2.5s ease-out infinite;
+}
+.live-voice-header img{display:block;width:23px;height:23px;object-fit:contain;border-radius:6px;filter:drop-shadow(0 0 4px rgba(122,205,255,.8));animation:luttapiHeaderLogo 3s ease-in-out infinite}
+.live-voice-header:hover{filter:brightness(1.25);border-color:#a9e7ff!important}
+.live-voice-header:focus-visible{outline:2px solid #a9e7ff;outline-offset:4px}
+@keyframes luttapiHeaderBreath{0%,100%{box-shadow:0 0 8px rgba(87,160,255,.25),inset 0 0 8px rgba(255,255,255,.08)}50%{box-shadow:0 0 17px rgba(87,190,255,.7),inset 0 0 10px rgba(255,255,255,.15)}}
+@keyframes luttapiHeaderRing{0%{transform:scale(.88);opacity:.75}100%{transform:scale(1.35);opacity:0}}
+@keyframes luttapiHeaderLogo{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.09) rotate(4deg)}}
+@media(prefers-reduced-motion:reduce){.live-voice-header,.live-voice-header::before,.live-voice-header img{animation:none!important}}
+@media(max-width:430px){.live-voice-header{width:30px!important;height:30px!important;min-width:30px!important;flex-basis:30px!important;margin-right:4px!important}.live-voice-header img{width:21px;height:21px}}

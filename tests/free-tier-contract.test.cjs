@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const edge = fs.readFileSync("supabase/functions/luttapi-ai/index.ts", "utf8");
 const app = fs.readFileSync("app.js", "utf8");
+const downloader = fs.readFileSync("media-downloader.js", "utf8");
 const html = fs.readFileSync("index.html", "utf8");
 const checks = [
   ["Auto chat routes only through free-tier Groq and Gemini", edge.includes('const order = ["groq", "gemini"]')],
@@ -14,7 +15,10 @@ const checks = [
   ["Paid music fingerprint provider is not called", edge.includes("MUSIC_RECOGNITION_NOT_AVAILABLE_ON_FREE_TIER") && !edge.includes("https://api.audd.io/")],
   ["UI exposes only free-tier chat providers", !html.includes('data-provider="openai"') && !html.includes('data-provider="anthropic"') && html.includes("Compare free AIs")],
   ["Settings disclose provider quotas and unavailable free services", html.includes("Free hosted services and limits") && html.includes("quotas are shared")],
-  ["Image renderer uses one free provider path", app.includes('provider:"free"') && app.includes("free hosted renderer") && !app.includes('preferred==="openai"?"gemini":"openai"')]
+  ["Image renderer uses one free provider path", app.includes('provider:"free"') && app.includes("free hosted renderer") && !app.includes('preferred==="openai"?"gemini":"openai"')],
+  ["Downloader validates HTTP(S) and enforces a 250 MB streaming cap", downloader.includes('["http:","https:"]') && downloader.includes("received>MAX_BYTES")],
+  ["Downloader provides a safe CORS fallback link", downloader.includes("setFallback(url.href)") && html.includes('id="mediaSourceFallback"') && html.includes('rel="noopener noreferrer"')],
+  ["Downloader supports cancellation and live progress", downloader.includes("activeController.abort()") && downloader.includes("Downloading "+(received/1024/1024).toFixed(1))]
 ];
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? "PASS " : "FAIL ") + name); if (!ok) failed++; }

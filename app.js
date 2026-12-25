@@ -140,9 +140,74 @@ async function convertSongSampleToWav(blob){
  const ctx=new Ctx();try{const decoded=await ctx.decodeAudioData(await blob.arrayBuffer()),rate=16000,offline=new Offline(1,Math.ceil(decoded.duration*rate),rate),source=offline.createBufferSource();source.buffer=decoded;source.connect(offline.destination);source.start(0);const samples=(await offline.startRendering()).getChannelData(0),buffer=new ArrayBuffer(44+samples.length*2),view=new DataView(buffer),write=(offset,value)=>{for(let i=0;i<value.length;i++)view.setUint8(offset+i,value.charCodeAt(i))};write(0,"RIFF");view.setUint32(4,36+samples.length*2,true);write(8,"WAVE");write(12,"fmt ");view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,"data");view.setUint32(40,samples.length*2,true);for(let i=0;i<samples.length;i++){const s=Math.max(-1,Math.min(1,samples[i]));view.setInt16(44+i*2,s<0?s*32768:s*32767,true)}return new Blob([buffer],{type:"audio/wav"})}finally{await ctx.close().catch(()=>{})}
 }
 async function identifyLiveSong(){
- const button=$("identifySongBtn"),status=$("songIdentifyStatus");if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status.textContent="Audio recording is not supported here. Try current Chrome or Edge.";return}button.disabled=true;let stream=null,recorder=null,chunks=[];
- try{if(liveActive)stopLiveVoice();status.textContent="Requesting microphone permission…";stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});const mime=["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4"].find(x=>MediaRecorder.isTypeSupported(x));recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data)};status.textContent="Recording 10 seconds. Play the song near your microphone…";const stopped=new Promise((resolve,reject)=>{recorder.onerror=()=>reject(new Error("The browser could not record audio."));recorder.onstop=resolve});recorder.start();await new Promise(resolve=>setTimeout(resolve,10000));if(recorder.state!=="inactive")recorder.stop();await stopped;const recorded=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});if(!recorded.size||recorded.size>4*1024*1024)throw new Error("Audio sample is empty or too large. Try a clearer 10-second sample.");status.textContent="Preparing audio sample…";const blob=await convertSongSampleToWav(recorded);if(blob.size>4*1024*1024)throw new Error("The WAV sample is too large. Try again.");status.textContent="Checking the music recognition catalogue…";const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not prepare audio."));reader.readAsDataURL(blob)});const result=await callFunction({action:"music-recognize",audio:{data,mime_type:"audio/wav"}}),found=result.result||{};if(!found.title){status.textContent="No confident match found. Try a clearer sample with less background noise.";return}const name=[found.artist,found.title].filter(Boolean).join(" — ");status.textContent="Recognised: "+name+(found.album?" · "+found.album:"")+(found.release_date?" · "+found.release_date:"");const card=document.createElement("div");card.className="song-match-card";const title=document.createElement("b");title.textContent=name;card.append(title);[["Open song",found.song_link],["Spotify",found.spotify?.external_urls?.spotify||found.spotify?.url],["Apple Music",found.apple_music?.url]].forEach(([label,url])=>{const safe=safeMediaUrl(url);if(safe){const l=document.createElement("a");l.href=safe;l.target="_blank";l.rel="noopener noreferrer";l.textContent=label;card.append(l)}});$("songIdentifyResult").replaceChildren(card);$("liveCaption").textContent="I recognised "+name+".";if(liveActive)speakLive("I recognised "+name+".")
- }catch(error){status.textContent=error?.message||"Song recognition failed."}finally{stream?.getTracks().forEach(track=>track.stop());button.disabled=false}
+ const button=$("identifySongBtn"),status=$("songIdentifyStatus"),resultRoot=$("songIdentifyResult");
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status.textContent="Microphone recording is not supported here. Open Luttapi in HTTPS using current Chrome or Edge.";return}
+ let clientKey=localStorage.getItem("luttapi_acoustid_client_key")||"";
+ if(!clientKey){
+  clientKey=prompt("To enable free open-source music fingerprint recognition, paste your AcoustID application key. Create one at https://acoustid.org/new-application. This is a public application key, not your password.");
+  if(!clientKey||!clientKey.trim()){status.textContent="Music recognition needs a free AcoustID application key. You can add it the next time you tap Identify song.";return}
+  clientKey=clientKey.trim();localStorage.setItem("luttapi_acoustid_client_key",clientKey);
+ }
+ button.disabled=true;resultRoot?.replaceChildren();let stream=null,recorder=null,chunks=[];
+ try{
+  if(liveActive)stopLiveVoice();
+  status.textContent="Requesting microphone permission…";
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+  const mime=["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4"].find(x=>MediaRecorder.isTypeSupported(x));
+  recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+  recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data)};
+  status.textContent="Listening for 20 seconds. Play the song clearly near your microphone…";
+  const stopped=new Promise((resolve,reject)=>{recorder.onerror=()=>reject(new Error("The browser could not record audio."));recorder.onstop=resolve});
+  recorder.start(500);await new Promise(resolve=>setTimeout(resolve,20000));
+  if(recorder.state!=="inactive")recorder.stop();await stopped;
+  const recorded=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});
+  if(!recorded.size||recorded.size>8*1024*1024)throw new Error("The recording is empty or too large. Try again in a quieter place.");
+  status.textContent="Creating an audio fingerprint in your browser…";
+  const audioContext=new (window.AudioContext||window.webkitAudioContext)();
+  let audioBuffer;
+  try{audioBuffer=await audioContext.decodeAudioData(await recorded.arrayBuffer())}finally{await audioContext.close().catch(()=>{})}
+  if(audioBuffer.duration<12)throw new Error("The recording was too short. Please record at least 15 seconds.");
+  const channels=Math.min(2,audioBuffer.numberOfChannels),length=audioBuffer.length*channels,samples=new Int16Array(length);
+  const channelData=Array.from({length:channels},(_,ch)=>audioBuffer.getChannelData(ch));
+  for(let i=0;i<audioBuffer.length;i++)for(let ch=0;ch<channels;ch++){const value=Math.max(-1,Math.min(1,channelData[ch][i]));samples[i*channels+ch]=value<0?value*32768:value*32767}
+  const chroma=await import("https://esm.sh/rusty-chromaprint-wasm@0.1.5");
+  if(typeof chroma.default==="function")await chroma.default();
+  if(typeof chroma.fingerprintFromSamples!=="function")throw new Error("The free fingerprint engine could not load. Check your internet connection and retry.");
+  const fingerprint=chroma.fingerprintFromSamples(audioBuffer.sampleRate,channels,samples);
+  if(!fingerprint?.compressed)throw new Error("Could not create an audio fingerprint. Try a longer, clearer recording.");
+  status.textContent="Searching the free AcoustID music fingerprint database…";
+  const params=new URLSearchParams({client:clientKey,duration:String(Math.round(audioBuffer.duration)),fingerprint:fingerprint.compressed,meta:"recordings releasegroups"});
+  let acoustidData=null,acoustidError=null;
+  try{
+   const response=await fetch("https://api.acoustid.org/v2/lookup",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params.toString()});
+   acoustidData=await response.json().catch(()=>({}));
+   if(!response.ok||acoustidData.status==="error")throw new Error(acoustidData.error?.message||("AcoustID lookup failed ("+response.status+")."));
+  }catch(error){acoustidError=error}
+  const candidates=(acoustidData?.results||[]).filter(item=>Number(item.score)>=0.5&&Array.isArray(item.recordings)).flatMap(item=>item.recordings.map(recording=>({recording,score:Number(item.score)}))).filter(item=>item.recording?.title).sort((x,y)=>y.score-x.score);
+  if(candidates.length){
+   const best=candidates[0],recording=best.recording,artist=(recording.artists||[]).map(item=>item.name).filter(Boolean).join(", "),name=[artist,recording.title].filter(Boolean).join(" — "),release=recording.releasegroups?.[0]?.title||"";
+   status.textContent="Recognised: "+name+(release?" · "+release:"")+" · "+Math.round(best.score*100)+"% fingerprint match";
+   const card=document.createElement("div");card.className="song-match-card";
+   const title=document.createElement("b");title.textContent=name;card.append(title);
+   if(release){const album=document.createElement("p");album.textContent="Album: "+release;card.append(album)}
+   const link=document.createElement("a");link.href="https://musicbrainz.org/recording/"+encodeURIComponent(recording.id);link.target="_blank";link.rel="noopener noreferrer";link.textContent="Open MusicBrainz track details";card.append(link);
+   const search=document.createElement("a");search.href="https://music.youtube.com/search?q="+encodeURIComponent(name);search.target="_blank";search.rel="noopener noreferrer";search.textContent="Find this song on YouTube Music";card.append(search);
+   resultRoot?.replaceChildren(card);$("liveCaption").textContent="I recognised "+name+".";if(liveActive)speakLive("I recognised "+name+".");return;
+  }
+  // Keep a secondary free-tier AI fallback for popular tracks missing from AcoustID.
+  status.textContent=acoustidError?"Fingerprint lookup was unavailable; trying the configured free audio model…":"No fingerprint match yet; checking the configured free audio model…";
+  const wav=await convertSongSampleToWav(recorded);
+  const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not prepare the fallback audio sample."));reader.readAsDataURL(wav)});
+  const fallback=await callFunction({action:"music-recognize",audio:{data,mime_type:"audio/wav"}}),found=fallback.result||{};
+  if(!found.title||!found.artist){status.textContent=found.explanation||"No confident match was found. Try a louder, clearer 20-second sample.";return}
+  const name=[found.artist,found.title].filter(Boolean).join(" — ");
+  status.textContent="Possible match: "+name+" · AI audio estimate"+(found.confidence?" · "+found.confidence+" confidence":"");
+  const card=document.createElement("div");card.className="song-match-card";const title=document.createElement("b");title.textContent=name;card.append(title);
+  if(found.album){const album=document.createElement("p");album.textContent="Album: "+found.album;card.append(album)}
+  const link=document.createElement("a");link.href=found.search_url||("https://music.youtube.com/search?q="+encodeURIComponent(name));link.target="_blank";link.rel="noopener noreferrer";link.textContent="Search this song";card.append(link);resultRoot?.replaceChildren(card);
+  $("liveCaption").textContent="Possible song match: "+name+".";if(liveActive)speakLive("I found a possible match: "+name+".");
+ }catch(error){status.textContent=error?.message||"Song recognition failed. Check microphone permission and internet connection."}
+ finally{stream?.getTracks().forEach(track=>track.stop());button.disabled=false}
 }
 function parseDanceRequest(text){
  const raw=String(text||"").trim();

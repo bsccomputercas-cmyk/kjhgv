@@ -27,6 +27,19 @@ function bytesToBase64(bytes: Uint8Array) {
   }
   return btoa(binary);
 }
+async function fluxFreeImage(prompt: string, aspectRatio: string) {
+  const key = Deno.env.get("POLLINATIONS_API_KEY");
+  if (!key) throw new Error("Flux is not configured. Add POLLINATIONS_API_KEY as a Supabase Edge Function secret. Pollinations may require an eligible free quota or account balance.");
+  const dimensions = aspectRatio === "16:9" ? [1024, 576] : aspectRatio === "9:16" ? [576, 1024] : aspectRatio === "4:5" ? [768, 960] : [1024, 1024];
+  const url = "https://gen.pollinations.ai/image/" + encodeURIComponent(prompt.slice(0, 3000)) + "?model=black-forest-labs%2Fflux.1-schnell&width=" + dimensions[0] + "&height=" + dimensions[1] + "&nologo=true";
+  const upstream = await providerRequest(url, { method: "GET", headers: { "Accept": "image/*", "Authorization": "Bearer " + key } });
+  const mime = (upstream.headers.get("content-type") || "").split(";")[0].toLowerCase();
+  if (!upstream.ok || !mime.startsWith("image/")) { const detail = mime.startsWith("text/") ? (await upstream.text()).slice(0, 220) : "Flux endpoint did not return an image."; throw new Error("Pollinations Flux failed (" + upstream.status + "): " + detail); }
+  const bytes = new Uint8Array(await upstream.arrayBuffer());
+  if (!bytes.length) throw new Error("Flux returned an empty image.");
+  return { image: bytesToBase64(bytes), mime_type: mime, provider: "Pollinations Flux.1 Schnell", model: "black-forest-labs/flux.1-schnell", quality_note: "1024px-class output; provider account quota, model availability and pricing apply." };
+}
+
 async function classicFreeImage(prompt: string, aspectRatio: string) {
   const dimensions = aspectRatio === "16:9" ? [768, 432] : aspectRatio === "9:16" ? [432, 768] : aspectRatio === "4:5" ? [614, 768] : [768, 768];
   const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt.slice(0, 1800)) +
@@ -77,6 +90,7 @@ const ratePolicies: Record<string, { limit: number; windowMs: number }> = {
   "image-plan": { limit: 120, windowMs: 60_000 },
   "video-plan": { limit: 20, windowMs: 60_000 },
   image: { limit: 1, windowMs: 45_000 },
+  "image-flux": { limit: 5, windowMs: 60_000 },
   video: { limit: 4, windowMs: 60 * 60_000 },
   "video-status": { limit: 120, windowMs: 60_000 },
   "provider-test": { limit: 3, windowMs: 5 * 60_000 },
@@ -234,7 +248,7 @@ Deno.serve(async (req: Request) => {
     return response({ ok: true, providers, available: Object.entries(providers).filter(([, ok]) => ok).map(([name]) => name), features: { chat: providers.openai || providers.gemini || providers.groq, image: true, videoRendering: false, browserVoice: true, musicRecognition: false, mediaSearch: true, freeHosting: Boolean(Deno.env.get("GITHUB_TOKEN")) } }, 200, origin);
   }
 
-  const limited = guestRateLimit(req, String(body.action || ""));
+  const limited = guestRateLimit(req, body.action === "image" && body.provider === "flux" ? "image-flux" : String(body.action || ""));
   if (limited) return limited;
 
   if (body.action === "publish-site") {
@@ -642,15 +656,19 @@ Deno.serve(async (req: Request) => {
     if (body.action === "image") {
       const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 7000) : "";
       if (!prompt) return response({ error: "Enter an image prompt." }, 400, origin);
+      const selected = body.provider === "flux" ? "flux" : "free";
       try {
-        const freeImage = await classicFreeImage(prompt, String(body.aspect_ratio || "1:1"));
-        return response(freeImage, 200, origin);
+        const image = selected === "flux"
+          ? await fluxFreeImage(prompt, String(body.aspect_ratio || "1:1"))
+          : await classicFreeImage(prompt, String(body.aspect_ratio || "1:1"));
+        return response(image, 200, origin);
       } catch (error) {
+        const detail = String(error instanceof Error ? error.message : "Image service unavailable").slice(0, 300);
         return response({
-          error: "The free hosted image service is temporarily unavailable or rate-limited. No paid image API was called. Please retry later.",
-          code: "FREE_IMAGE_PROVIDER_UNAVAILABLE",
+          error: selected === "flux" ? detail : "The free hosted image service is temporarily unavailable or rate-limited. Please retry later.",
+          code: selected === "flux" ? "FLUX_IMAGE_PROVIDER_UNAVAILABLE" : "FREE_IMAGE_PROVIDER_UNAVAILABLE",
           retryable: true,
-          provider_status: [{ provider: "Pollinations Classic", detail: String(error instanceof Error ? error.message : "Free image service unavailable").slice(0, 220) }]
+          provider_status: [{ provider: selected === "flux" ? "Pollinations Flux.1 Schnell" : "Pollinations Classic", detail }]
         }, 503, origin);
       }
     }

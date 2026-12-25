@@ -138,7 +138,7 @@ function extractOpenAIText(data: any) {
     .filter((part: any) => part.type === "output_text" && typeof part.text === "string")
     .map((part: any) => part.text).join("\n").trim();
 }
-async function testProvider(name: "gemini" | "groq") {
+async function testProvider(name: "openai" | "anthropic" | "gemini" | "groq") {
   const keyName = name === "openai" ? "OPENAI_API_KEY" : name === "anthropic" ? "ANTHROPIC_API_KEY" : name === "groq" ? "GROQ_API_KEY" : "GEMINI_API_KEY";
   const key = Deno.env.get(keyName);
   if (!key) return { provider: name, configured: false, ok: false, error: "API key is not configured in server secrets." };

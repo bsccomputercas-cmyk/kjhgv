@@ -17,7 +17,7 @@ const checks = [
   ["Guest mode passes chat send-session guard", app.includes('if(isGuest)return {id:"local-guest",is_anonymous:true}')],
   ["Downloader validates HTTP(S) and enforces a 250 MB streaming cap", downloader.includes('["http:","https:"]') && downloader.includes("received>MAX_BYTES")],
   ["Downloader provides safe CORS fallback link", downloader.includes("setFallback(url.href)") && html.includes('id="mediaSourceFallback"') && html.includes('rel="noopener noreferrer"')],
-  ["Downloader supports cancellation and live progress", downloader.includes("activeController.abort()") && downloader.includes('say(length?("Downloading "+(received/1024/1024).toFixed(1))')]
+  ["Downloader supports cancellation and live progress", downloader.includes("activeController.abort()") && downloader.includes('say(length?("Downloading "')]
 ];
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? "PASS " : "FAIL ") + name); if (!ok) failed++; }

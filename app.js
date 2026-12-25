@@ -439,7 +439,20 @@ if(which==="app")task="You are a senior application engineer. Create a complete 
 function startVoice(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$("voiceStatus").textContent="Voice input is not supported. Try Chrome or Edge.";return}if(recognition){recognition.stop();recognition=null;$("micBtn").textContent="🎙";return}recognition=new SR();recognition.lang=navigator.language||"en-US";recognition.interimResults=true;recognition.onresult=e=>{let s="";for(let i=e.resultIndex;i<e.results.length;i++)s+=e.results[i][0].transcript;$("prompt").value=s};recognition.onerror=e=>$("voiceStatus").textContent="Voice input: "+e.error;recognition.onend=()=>{recognition=null;$("micBtn").textContent="🎙";$("voiceStatus").textContent="Voice input ready"};recognition.start();$("micBtn").textContent="■";$("voiceStatus").textContent="Listening…"}
 let liveRecognition=null,liveActive=false,liveSpeaking=false;
 function stopLiveVoice(){liveActive=false;if(liveRecognition){try{liveRecognition.onend=null;liveRecognition.stop()}catch{}liveRecognition=null}if("speechSynthesis"in window)speechSynthesis.cancel();$("liveAvatar")?.classList.remove("speaking","listening");$("liveStatus").textContent="Live conversation stopped.";$("liveStart").disabled=false;$("liveStop").disabled=true}
-function speakLive(text){if(!("speechSynthesis"in window))return;const clean=String(text||"").replace(/\[\d+\]/g,"").slice(0,4500);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(clean);const lang=preferredLanguage!=="auto"?({English:"en",Malayalam:"ml",Hindi:"hi",Tamil:"ta",Kannada:"kn"}[preferredLanguage]||navigator.language):navigator.language;u.lang=lang;const voices=speechSynthesis.getVoices();const match=voices.find(v=>v.lang.toLowerCase().startsWith(String(lang).toLowerCase()));if(match)u.voice=match;u.onstart=()=>{$("liveAvatar").classList.add("speaking");$("liveStatus").textContent="Luttapi is speaking…"};u.onend=()=>{$("liveAvatar").classList.remove("speaking");if(liveActive){$("liveStatus").textContent="Listening…";startLiveRecognition()}};u.onerror=()=>{$("liveAvatar").classList.remove("speaking");$("liveStatus").textContent="Speech output failed in this browser."};speechSynthesis.speak(u)}
+function speakLive(text){
+ if(!("speechSynthesis"in window)){$("liveStatus").textContent="This browser does not support spoken replies. Try Chrome or Edge.";return false}
+ const clean=String(text||"").replace(/\[\d+\]/g,"").replace(/\s+/g," ").trim().slice(0,4500);
+ if(!clean){$("liveStatus").textContent="I received an empty reply. Please try again.";return false}
+ const synth=window.speechSynthesis;synth.cancel();
+ const lang=preferredLanguage!=="auto"?({English:"en",Malayalam:"ml-IN",Hindi:"hi-IN",Tamil:"ta-IN",Kannada:"kn-IN"}[preferredLanguage]||navigator.language||"en-US"):(navigator.language||"en-US");
+ const utterance=new SpeechSynthesisUtterance(clean);utterance.lang=lang;utterance.rate=0.96;utterance.pitch=1;utterance.volume=1;
+ const chooseVoice=()=>{const voices=synth.getVoices();const base=lang.toLowerCase().split("-")[0];const match=voices.find(v=>v.lang.toLowerCase()===lang.toLowerCase())||voices.find(v=>v.lang.toLowerCase().startsWith(base));if(match)utterance.voice=match};
+ chooseVoice();if(!synth.getVoices().length)synth.addEventListener("voiceschanged",chooseVoice,{once:true});
+ utterance.onstart=()=>{$("liveAvatar")?.classList.remove("listening");$("liveAvatar")?.classList.add("speaking");$("liveStatus").textContent="Luttapi is speaking…"};
+ utterance.onend=()=>{$("liveAvatar")?.classList.remove("speaking");if(liveActive){$("liveStatus").textContent="Listening…";setTimeout(()=>startLiveRecognition(),250)}};
+ utterance.onerror=e=>{$("liveAvatar")?.classList.remove("speaking");$("liveStatus").textContent="Could not speak the reply ("+(e.error||"speech error")+"). Check device volume and browser sound permissions.";if(liveActive&&e.error!=="canceled")setTimeout(()=>startLiveRecognition(),500)};
+ try{synth.resume();synth.speak(utterance);$("liveCaption").textContent="Luttapi: "+clean;return true}catch(error){$("liveStatus").textContent="Speech output failed: "+error.message;return false}
+}
 function handleLiveCommand(raw){
  const said=String(raw||"").trim(),lower=said.toLowerCase();
  const call=lower.match(/^(?:please\s+)?(?:call|phone|dial)\s+(.+)$/i);
@@ -463,7 +476,33 @@ function handleLiveCommand(raw){
  }
  return false;
 }
-function startLiveRecognition(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$("liveStatus").textContent="Live speech recognition is unavailable. Try Chrome on Android or desktop.";return}if(!liveActive)return;const r=new SR();liveRecognition=r;r.lang=navigator.language||"en-US";r.continuous=false;r.interimResults=true;let finalText="";r.onstart=()=>{$("liveAvatar").classList.add("listening");$("liveStatus").textContent="Listening…"};r.onresult=e=>{let interim="";for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)finalText+=t+" ";else interim+=t}$("liveCaption").textContent=(finalText+interim).trim()||"I'm listening…"};r.onerror=e=>{$("liveStatus").textContent="Microphone: "+e.error};r.onend=async()=>{$("liveAvatar").classList.remove("listening");if(liveRecognition===r)liveRecognition=null;const rawSaid=finalText.trim();const said=rawSaid.replace(/^hello luttapi[, ]*/i,"").trim();if(!liveActive)return;if(/^hello luttapi[.!? ]*$/i.test(rawSaid)){speakLive("Hello! I am here. How can I help you?");return}if(said){$("liveCaption").textContent="You: "+said;if(handleLiveCommand(said)){if(liveActive&&!speechSynthesis.speaking)setTimeout(startLiveRecognition,450);return}try{await send(said);const last=[...(current?.messages||[])].reverse().find(m=>m.role==="assistant");if(last?.dance){const stage=$("liveDanceStage");stage.hidden=false;stage.innerHTML="";renderDanceWidget(stage,last.dance)}if(last)speakLive(last.content)}catch(e){$("liveStatus").textContent="Could not get a reply: "+(e.message||"Please try again.")}}else if(liveActive){setTimeout(startLiveRecognition,250)}};try{r.start()}catch(e){$("liveStatus").textContent="Could not start microphone: "+e.message}}
+function startLiveRecognition(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){$("liveStatus").textContent="Live speech recognition is unavailable. Try Chrome or Edge.";return}
+ if(!liveActive||liveRecognition)return;
+ const r=new SR();liveRecognition=r;r.lang=preferredLanguage!=="auto"?({English:"en-IN",Malayalam:"ml-IN",Hindi:"hi-IN",Tamil:"ta-IN",Kannada:"kn-IN"}[preferredLanguage]||navigator.language||"en-IN"):(navigator.language||"en-IN");r.continuous=false;r.interimResults=true;let finalText="";
+ r.onstart=()=>{$("liveAvatar")?.classList.remove("speaking");$("liveAvatar")?.classList.add("listening");$("liveStatus").textContent="Listening…"};
+ r.onresult=e=>{let interim="";for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)finalText+=t+" ";else interim+=t}$("liveCaption").textContent=(finalText+interim).trim()||"I'm listening…"};
+ r.onerror=e=>{$("liveStatus").textContent="Microphone: "+e.error+". Check microphone permission and try again."};
+ r.onend=async()=>{
+  $("liveAvatar")?.classList.remove("listening");if(liveRecognition===r)liveRecognition=null;
+  const rawSaid=finalText.trim(),said=rawSaid.replace(/^hello luttapi[, ]*/i,"").trim();
+  if(!liveActive)return;
+  if(/^hello luttapi[.!? ]*$/i.test(rawSaid)){speakLive("Hello! I am here. How can I help you?");return}
+  if(!said){if(liveActive)setTimeout(()=>startLiveRecognition(),350);return}
+  $("liveCaption").textContent="You: "+said;
+  if(handleLiveCommand(said)){return}
+  const before=current?.messages?.length||0;
+  try{
+   await send(said);
+   const newMessages=(current?.messages||[]).slice(before);
+   const reply=[...newMessages].reverse().find(m=>m.role==="assistant"&&!m.transient_error);
+   if(reply?.content)speakLive(reply.content);
+   else if(liveActive){$("liveStatus").textContent="No spoken answer was returned. Please try again.";setTimeout(()=>startLiveRecognition(),600)}
+  }catch(error){$("liveStatus").textContent="Could not get a reply: "+(error.message||"Please try again.");if(liveActive)setTimeout(()=>startLiveRecognition(),700)}
+ };
+ try{r.start()}catch(error){if(liveRecognition===r)liveRecognition=null;$("liveStatus").textContent="Could not start microphone: "+error.message}
+}
 function openLiveVoice(){const panel=$("liveVoicePanel");panel.hidden=false;$("liveCaption").textContent="Speak naturally. Luttapi will listen and reply aloud.";$("liveStatus").textContent="Ready. Tap Start talking and allow microphone access."}
 function beginLiveVoice(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$("liveStatus").textContent="This browser does not support live speech recognition. Use Chrome or Edge.";return}liveActive=true;$("liveStart").disabled=true;$("liveStop").disabled=false;startLiveRecognition()}
 function exportChatPDF(){

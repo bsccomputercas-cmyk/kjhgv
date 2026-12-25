@@ -52,7 +52,7 @@ async function askAuto(history,userText){
  if(typeof d.text!=="string"||!d.text.trim())throw new Error("Luttapi Auto received an empty response from the AI provider.");
  return {provider:d.provider||"auto",text:d.text.trim(),fallbacks:[]};
 }
-async function askCompare(enrichedHistory){const health=await getProviderHealth();const jobs=(health.available||[]).filter(p=>providerInfo[p]);if(!jobs.length)throw new Error("No AI provider API keys are configured on the server.");const results=await Promise.all(jobs.map(async which=>({which,result:await askProvider(which,history,true).then(text=>({text})).catch(error=>({error:error.message}))})));return results.map(x=>"【"+providerInfo[x.which].label+"】\n"+(x.result.text||"Unavailable: "+x.result.error)).join("\n\n────────────────\n\n")+(jobs.length<4?"\n\nOnly configured providers were queried.":"")}
+async function askCompare(history){const health=await getProviderHealth();const jobs=(health.available||[]).filter(p=>providerInfo[p]);if(!jobs.length)throw new Error("No AI provider API keys are configured on the server.");const results=await Promise.all(jobs.map(async which=>({which,result:await askProvider(which,history,true).then(text=>({text})).catch(error=>({error:error.message}))})));return results.map(x=>"【"+providerInfo[x.which].label+"】\n"+(x.result.text||"Unavailable: "+x.result.error)).join("\n\n────────────────\n\n")+(jobs.length<4?"\n\nOnly configured providers were queried.":"")}
 
 async function extractFileText(file){
  if(file.size>10*1024*1024)throw new Error(file.name+" is larger than 10 MB.");

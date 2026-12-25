@@ -13,7 +13,7 @@ const checks = [
   ["Paid music fingerprint provider is not called", edge.includes("MUSIC_RECOGNITION_NOT_AVAILABLE_ON_FREE_TIER") && !edge.includes("https://api.audd.io/")],
   ["UI exposes only free-tier chat providers", !html.includes('data-provider="openai"') && !html.includes('data-provider="anthropic"') && html.includes("Compare free AIs")],
   ["Settings disclose provider quotas and unavailable free services", html.includes("Free hosted services and limits") && html.includes("quotas are shared")],
-  ["Image renderer uses one free provider path", app.includes('const preferred="free"') && app.includes('provider:"free"') && !app.includes('preferred==="openai"?"gemini":"openai"')]
+  ["Image renderer uses one free provider path", app.includes('provider:"free"') && app.includes("free hosted renderer") && !app.includes('preferred==="openai"?"gemini":"openai"')]
 ];
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? "PASS " : "FAIL ") + name); if (!ok) failed++; }
